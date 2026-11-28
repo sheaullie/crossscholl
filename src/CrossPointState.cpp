@@ -45,6 +45,10 @@ void CrossPointState::toJson(JsonDocument& doc) const {
   doc["readerActivityLoadCount"] = readerActivityLoadCount;
   doc["lastSleepFromReader"] = lastSleepFromReader;
   doc["showBootScreen"] = showBootScreen;
+  doc["slideshowPath"] = slideshowPath;
+  doc["slideshowIntervalMs"] = slideshowIntervalMs;
+  doc["slideshowArt"] = slideshowArt;
+  doc["lastCollagePath"] = lastCollagePath;
 }
 
 bool CrossPointState::fromJson(JsonVariantConst doc) {
@@ -59,5 +63,9 @@ bool CrossPointState::fromJson(JsonVariantConst doc) {
   readerActivityLoadCount = doc["readerActivityLoadCount"] | static_cast<uint8_t>(0);
   lastSleepFromReader = doc["lastSleepFromReader"] | false;
   showBootScreen = doc["showBootScreen"] | true;
+  slideshowPath = doc["slideshowPath"] | "";
+  slideshowIntervalMs = doc["slideshowIntervalMs"] | static_cast<uint32_t>(0);
+  slideshowArt = doc["slideshowArt"] | static_cast<uint8_t>(0);
+  lastCollagePath = doc["lastCollagePath"] | "";
   return true;
 }

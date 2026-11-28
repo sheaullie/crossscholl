@@ -6,6 +6,7 @@
 #include <FsHelpers.h>
 #include <HalDisplay.h>
 #include <HalPowerManager.h>
+#include <HalStorage.h>
 #include <Memory.h>
 #include <VectorFontSupport.h>
 
@@ -13,6 +14,7 @@
 
 #include "Activity.h"
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
@@ -359,6 +361,20 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
   }
 }
 
+void ActivityManager::goToSlideshow() {
+  const std::string& path = APP_STATE.slideshowPath;
+  if (path.empty() || !Storage.exists(path.c_str())) {
+    goToFileBrowser();
+    return;
+  }
+  auto activity = makeUniqueNoThrow<BmpViewerActivity>(renderer, mappedInput, path, /*resumeSlideshow=*/true);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: bitmap viewer activity");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
 void ActivityManager::goToSleep(bool fromTimeout) {
   replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
   if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;
@@ -480,6 +496,10 @@ ScreenshotInfo ActivityManager::getScreenshotInfo() const {
     return currentActivity->getScreenshotInfo();
   }
   return {};
+}
+
+void ActivityManager::screenshotSaved(const char* path) {
+  if (currentActivity) currentActivity->onScreenshotSaved(path);
 }
 
 void ActivityManager::prepareForSleep() {

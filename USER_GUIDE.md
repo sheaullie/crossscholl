@@ -111,6 +111,8 @@ Upon turning the device on for the first time, you will be placed on the **[Home
 
 The Home screen is the main entry point to the firmware. From here you can navigate to **[Reading Mode](#4-reading-mode)** with the most recently read book, **[Browse Files](#33-browse-files-screen)**, the **[Library](#34-library-screen)**, **[File Transfer](#35-file-transfer-screen)**, or **[Settings](#36-settings)**.
 
+Once a slideshow or art mode has run in the image viewer, **Picture show** appears on the list Home screen and reopens it with the last image, interval and art-mode options (not on the cover grid Home).
+
 When saved reading progress is available, Lyra shows the percentage and a progress bar below the book title and author.
 
 ### 3.2 Reading Mode
@@ -123,7 +125,7 @@ The Browse Files screen acts as a file and folder browser. The full path to the 
 
 * **Navigate List:** Use **Left** (or **Side Up**), or **Right** (or **Side Down**) to move the selection cursor up and down through folders and books. You can also long-press these buttons to scroll a full page up or down.
 * **Open Selection:** Press **Confirm** to open a folder or start reading a selected book. Selecting a `.bmp`, `.jpg` or `.png` file will open the image viewer.
-* **Image Viewer:** **Left**/**Right** (or the side buttons, or a Bluetooth page turner) show the previous or next image in the folder. **Confirm** (long-press on touch devices) opens the **Slideshow** menu: pick an interval from 10 s to 1 h to step through the folder automatically (it starts over after the last image), **Off** to stop it, or **Set Cover** to use the image as the sleep screen. While a slideshow runs, the button hints are hidden and the device does not auto-sleep. With **Art mode** on (offered when the folder holds `.bmp` files), the viewer instead builds collages of torn paper snippets from 3 to 10 random BMP images in the folder, piece by piece; the interval sets the pause between collages, and **Left**/**Right** or a page turner start the next one. **Style** switches between **Dither** and **Contrast**, **Background** between painting over the last collage and a **Blank page**. Art mode reads uncompressed BMPs up to 2048 pixels wide directly from the card; 480x800 pixels in 8-bit grayscale give the best speed.
+* **Image Viewer:** **Left**/**Right** (or the side buttons, or a Bluetooth page turner) show the previous or next image in the folder. **Confirm** (long-press on touch devices) opens the **Slideshow** menu: pick an interval from 10 s to 1 h to step through the folder automatically (it starts over after the last image), **Off** to stop it, or **Set Cover** to use the image as the sleep screen. While a slideshow runs, the button hints are hidden and the device does not auto-sleep. With **Art mode** on (offered when the folder holds `.bmp` files), the viewer instead builds collages of torn paper snippets with drop shadows from 4 to 9 random BMP images in the folder, piece by piece: about half of the smaller pieces first, then a few large pieces near the golden-section points on top of them, then the rest, until about 90 % of the screen is covered (the gaps show the last collage, or white on a **Blank page**); the interval sets the pause between collages, and **Left**/**Right** or a page turner start the next one. **Style** switches between **Dither**, **Contrast** (black and white at a threshold fitted to each piece) and **Auto** (contrast where a piece splits cleanly into dark and light, dither elsewhere); dithered pieces narrower than half their picture come from its middle third, and pieces lower than two thirds of it from its upper two thirds, **Background** between painting over the last collage and a **Blank page**. **Power** + **Down** saves the collage on screen to `/collages/` (named by date and time, or numbered when the clock is not set); the latest one can be the sleep screen. Art mode reads uncompressed BMPs up to 2048 pixels wide directly from the card; 480x800 pixels in 8-bit grayscale give the best speed.
 * **Delete Files or Folders:** Hold and release **Confirm** to delete the selected file or folder. You will be given an option to either confirm or cancel. Multiple files can be selected for deletion in a single operation.
 * **Rename or Move:** Files can be renamed or moved to a different folder from within the browse screen.
 
@@ -226,6 +228,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   - "Quick resume" - The text of the last page read will be displayed on the sleep screen and a moon icon is shown on the edge of the screen. Waking up the device will return to the same page of the opened book. This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book.
   - "Transparent" - A transparent overlay image drawn over the current screen; see [Sleep Screen](#37-sleep-screen) below for more information
   - "Cover + Transparent" - The transparent overlay image drawn over the cover of the last opened book, falls back to "Transparent" behavior if there is no book cover
+  - "Last saved collage" - The art-mode collage last saved with **Power** + **Down** in the image viewer; falls back to "Dark" if none was saved
 - **Sleep Screen Cover Mode**: How to display the book cover or custom sleep image:
   
   - "Fit" (default) - Scale the image to fit centered on the screen, padding with white borders as necessary
@@ -596,6 +599,7 @@ The **Sleep Screen** setting controls what is displayed when the device goes to 
 | **Cover**          | The cover of the currently open book. Falls back to **Dark** if no book is open.                                             |
 | **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading. |
 | **Transparent**    | A BMP or PNG overlay drawn over the current screen. Supports PNG and 32-bit BGRA alpha transparency, and treats white as transparent in regular BMPs. Falls back to **Dark** if no valid overlay image is found. |
+| **Last saved collage** | The art-mode collage last saved with **Power** + **Down** in the image viewer (see [Browse Files](#33-browse-files-screen)). Falls back to **Dark** if none was saved. |
 | **Cover + Transparent** | The **Transparent** overlay drawn over the cover of the last opened book, from any screen. Falls back to **Transparent** behavior if there is no book cover, and to the plain cover if no valid overlay image is found. |
 | **None**           | A blank screen.                                                                                                              |
 
