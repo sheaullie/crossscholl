@@ -91,6 +91,7 @@ add_subdirectory(clipping_preview)
 add_subdirectory(glyph_bitmap)
 
 add_subdirectory(clipping_store)
+add_subdirectory(collage_planner)
 add_subdirectory(reader_session)
 add_subdirectory(plugin_catalog_paging)
 add_subdirectory(plugin_manifest_classification)
