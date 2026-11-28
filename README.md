@@ -2,6 +2,8 @@
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
 
+> **crossscholl** is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). It adds an image slideshow and an art mode that builds collages from your pictures (see [Image viewer, slideshow and art mode](#what-can-crosspoint-do)). Everything else follows upstream CrossPoint.
+
 CrossPoint is open-source e-reader firmware - community-built, fully hackable, free forever. It's maintained by a growing community of developers and readers who believe your device should do what you want - not what a manufacturer decided for you.
 
 ### Now running on:
@@ -19,11 +21,13 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
 
 - **Reader engine**: EPUB 2/3 rendering with embedded-style option, image handling, hyphenation, kerning, adaptive table layouts, native CJK ruby annotations, chapter navigation, footnotes, bookmarks, dictionary lookups ([StarDict](docs/dictionary.md)), go-to-percent, auto page turn, orientation control, focus reading, KOReader progress sync and more.
 
-- **Various formats**: native handling for `.epub`, `.xtc/.xtch`, `.txt`, and `.bmp`.
+- **Various formats**: native handling for `.epub`, `.xtc/.xtch`, `.txt`, plus `.bmp`, `.jpg` and `.png` images.
 
 - **Touch reading**: follow EPUB links and look up words in the dictionary on touch-enabled devices.
 
 - **Highlights and clippings**: highlight text in EPUBs and save excerpts as clippings. Use the reader menu on button devices, or hold a word and drag the selection handles on touch devices. Look up selected words or phrases in the dictionary. Enable Sync Clippings to sync saved excerpts through a compatible CrossPoint Sync server. See [Clippings and Highlights](USER_GUIDE.md#53-clippings-and-highlights).
+
+- **Image viewer, slideshow and art mode** (crossscholl): step through the images in a folder with the buttons or a Bluetooth page turner. Press Confirm to start a slideshow (10 s to 1 h per image; hints and loading popups stay hidden). Art mode turns the folder's BMP files into collages of torn paper snippets from 3 to 10 random images, assembled piece by piece on screen, in dither or high-contrast style. See [Browse Files](USER_GUIDE.md#33-browse-files-screen).
 
 - **Screenshots.**
 
@@ -31,7 +35,7 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
 
 - **Tilt page turn (X3 and Sticky)**.
 
-- **Bluetooth page turners**: pair a remote under Settings → Connectivity → Bluetooth Page Turner. Map short and long presses to page turns, chapter navigation, the reader menu, or clipping selection.
+- **Bluetooth page turners**: pair a remote under Settings → Connectivity → Bluetooth Page Turner. Map short and long presses to page turns, chapter navigation, the reader menu, or clipping selection. In the image viewer the remote steps through images and collages.
 
 - **USB Drive mode (X4Pro)**: access the SD card as USB mass storage.
 
