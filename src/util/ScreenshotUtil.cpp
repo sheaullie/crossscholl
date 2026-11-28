@@ -77,11 +77,16 @@ void ScreenshotUtil::takeScreenshot(GfxRenderer& renderer) {
 
   ScreenshotInfo info = activityManager.getScreenshotInfo();
   char filename[256];
-  buildFilename(info, filename, sizeof(filename));
+  if (info.path[0]) {
+    snprintf(filename, sizeof(filename), "%s", info.path);
+  } else {
+    buildFilename(info, filename, sizeof(filename));
+  }
 
   bool saved = saveFramebufferAsBmp(filename, renderer);
   if (saved) {
     LOG_DBG("SCR", "Screenshot saved to %s", filename);
+    activityManager.screenshotSaved(filename);
   } else {
     LOG_ERR("SCR", "Failed to save screenshot");
     return;

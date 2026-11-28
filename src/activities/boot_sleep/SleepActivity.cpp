@@ -749,6 +749,11 @@ void SleepActivity::onEnter() {
       return renderBlankSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):
       return renderCustomSleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::LAST_COLLAGE):
+      if (APP_STATE.lastCollagePath.empty() || !renderCustomSleepBmp(APP_STATE.lastCollagePath)) {
+        renderDefaultSleepScreen();
+      }
+      return;
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER):
       return renderCoverSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):

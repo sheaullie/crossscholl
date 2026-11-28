@@ -2,97 +2,136 @@
 
 #include <cstdint>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "CollagePlanner.h"
 
 namespace {
 
-struct Plan {
-  std::vector<CollageSnippet> snippets;
-  int chosen = 0;
-  int uncovered = 0;
-};
-
-Plan run(const int width, const int height, const std::vector<CollageImage>& images, const uint32_t seed) {
-  CollagePlanner planner;
-  planner.begin(width, height, images.data(), images.size(), seed);
-  Plan plan;
-  CollageSnippet snippet{};
-  while (planner.next(snippet)) plan.snippets.push_back(snippet);
-  plan.chosen = planner.chosenCount();
-  plan.uncovered = planner.uncoveredCells();
-  return plan;
-}
-
 const std::vector<CollageImage> kImages = {{480, 800},  {1200, 1600}, {800, 480},  {300, 300},
                                            {2048, 900}, {640, 640},   {480, 2000}, {1024, 768},
                                            {64, 64},    {1600, 1200}, {500, 700},  {900, 1200}};
+const std::pair<int, int> kScreens[] = {{480, 800}, {800, 480}, {528, 792}};
+
+void expectSourceInside(const CollageSnippet& s, const std::vector<CollageImage>& images, const uint32_t seed) {
+  ASSERT_LT(s.image, images.size());
+  ASSERT_GT(s.step, 0);
+  const CollageImage& image = images[s.image];
+  // The last pixel the renderer samples lies inside the image.
+  const int64_t lastX = (static_cast<int64_t>(s.srcX) + static_cast<int64_t>(s.width - 1) * s.step) >> 16;
+  const int64_t lastY = (static_cast<int64_t>(s.srcY) + static_cast<int64_t>(s.height - 1) * s.step) >> 16;
+  EXPECT_GE(s.srcX, 0);
+  EXPECT_GE(s.srcY, 0);
+  EXPECT_LT(lastX, image.width) << "seed " << seed;
+  EXPECT_LT(lastY, image.height) << "seed " << seed;
+}
 
 }  // namespace
 
-TEST(CollagePlanner, CoversTheScreenWithinTheSnippetLimit) {
-  for (uint32_t seed = 1; seed <= 300; ++seed) {
-    for (const auto& screen : {std::pair{480, 800}, std::pair{800, 480}, std::pair{528, 792}}) {
-      const Plan plan = run(screen.first, screen.second, kImages, seed);
-      EXPECT_EQ(plan.uncovered, 0) << "seed " << seed;
-      EXPECT_LE(plan.snippets.size(), static_cast<size_t>(CollagePlanner::MAX_SNIPPETS));
+TEST(CollagePlanner, CoversNinetyPercentWithinTheSnippetLimit) {
+  CollagePlanner planner;
+  for (uint32_t seed = 1; seed <= 1000; ++seed) {
+    for (const auto& screen : kScreens) {
+      planner.begin(screen.first, screen.second, kImages.data(), kImages.size(), seed);
+      EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - CollagePlanner::COVER_PERCENT))
+          << "seed " << seed;
+      EXPECT_GT(planner.size(), 0);
+      EXPECT_LE(planner.size(), CollagePlanner::MAX_SNIPPETS);
     }
   }
 }
 
-TEST(CollagePlanner, UsesThreeToTenImagesAndEachChosenOne) {
+TEST(CollagePlanner, AveragesAboutFifteenSnippets) {
+  CollagePlanner planner;
+  int total = 0;
+  constexpr int runs = 500;
+  for (uint32_t seed = 1; seed <= runs; ++seed) {
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    total += planner.size();
+  }
+  EXPECT_LE(total / runs, 20);
+  EXPECT_GE(total / runs, 11);
+}
+
+TEST(CollagePlanner, UsesFourToNineImagesAndEachChosenOne) {
+  CollagePlanner planner;
   for (uint32_t seed = 1; seed <= 300; ++seed) {
-    const Plan plan = run(480, 800, kImages, seed);
-    EXPECT_GE(plan.chosen, CollagePlanner::MIN_IMAGES);
-    EXPECT_LE(plan.chosen, CollagePlanner::MAX_IMAGES);
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    EXPECT_GE(planner.chosenCount(), CollagePlanner::MIN_IMAGES);
+    EXPECT_LE(planner.chosenCount(), CollagePlanner::MAX_IMAGES);
     std::set<uint16_t> used;
-    for (const auto& s : plan.snippets) used.insert(s.image);
-    EXPECT_EQ(used.size(), static_cast<size_t>(plan.chosen)) << "seed " << seed;
+    for (int i = 0; i < planner.size(); ++i) used.insert(planner.at(i).image);
+    EXPECT_EQ(used.size(), static_cast<size_t>(planner.chosenCount())) << "seed " << seed;
   }
 }
 
-TEST(CollagePlanner, KeepsPiecesOnScreenAndSourcesInsideTheirImage) {
+TEST(CollagePlanner, KeepsPiecesOnScreenAndEveryCandidateInsideItsImage) {
+  CollagePlanner planner;
   for (uint32_t seed = 1; seed <= 300; ++seed) {
-    const Plan plan = run(480, 800, kImages, seed);
-    for (const auto& s : plan.snippets) {
-      ASSERT_LT(s.image, kImages.size());
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    for (int i = 0; i < planner.size(); ++i) {
+      const CollageSnippet& s = planner.at(i);
       EXPECT_GT(s.width, 0);
       EXPECT_GT(s.height, 0);
       EXPECT_LT(s.x, 480);
       EXPECT_LT(s.y, 800);
       EXPECT_GT(s.x + s.width, 0);
       EXPECT_GT(s.y + s.height, 0);
-      EXPECT_GT(s.step, 0);
-      const CollageImage& image = kImages[s.image];
-      // The last pixel the renderer samples lies inside the image.
-      const int64_t lastX = (static_cast<int64_t>(s.srcX) + static_cast<int64_t>(s.width - 1) * s.step) >> 16;
-      const int64_t lastY = (static_cast<int64_t>(s.srcY) + static_cast<int64_t>(s.height - 1) * s.step) >> 16;
-      EXPECT_GE(s.srcX, 0);
-      EXPECT_GE(s.srcY, 0);
-      EXPECT_LT(lastX, image.width) << "seed " << seed;
-      EXPECT_LT(lastY, image.height) << "seed " << seed;
+      for (int c = 0; c < CollagePlanner::REGION_CANDIDATES; ++c) {
+        CollageSnippet region{};
+        planner.region(i, c, region);
+        EXPECT_EQ(region.width, s.width);
+        expectSourceInside(region, kImages, seed);
+      }
     }
   }
 }
 
-TEST(CollagePlanner, RepeatsImagesWhenTheFolderHasFewerThanThree) {
+TEST(CollagePlanner, LaysAboutHalfThePiecesBelowTheHeroes) {
+  CollagePlanner planner;
+  for (uint32_t seed = 1; seed <= 300; ++seed) {
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    const int others = planner.size() - planner.heroCount();
+    const int below = planner.heroStart();
+    // Half, rounded up, plus pieces that had to go below a protected core.
+    EXPECT_GE(below, others / 2) << "seed " << seed;
+    EXPECT_LE(below, others) << "seed " << seed;
+  }
+}
+
+TEST(CollagePlanner, NeighbourBrightnessFollowsAcceptedSnippets) {
+  CollagePlanner planner;
+  planner.begin(480, 800, kImages.data(), kImages.size(), 7);
+  EXPECT_EQ(planner.neighbourBrightness(1), -1);  // nothing accepted yet
+  for (int i = 0; i < planner.size(); ++i) {
+    CollageSnippet region{};
+    planner.region(i, 0, region);
+    planner.accept(i, region, 40);
+  }
+  for (int i = 0; i < planner.size(); ++i) {
+    const int value = planner.neighbourBrightness(i);
+    if (value >= 0) EXPECT_EQ(value, 40);
+  }
+}
+
+TEST(CollagePlanner, RepeatsImagesWhenTheFolderHasTooFewOfThem) {
   const std::vector<CollageImage> one = {{480, 800}};
+  CollagePlanner planner;
   for (uint32_t seed = 1; seed <= 50; ++seed) {
-    const Plan plan = run(480, 800, one, seed);
-    EXPECT_EQ(plan.uncovered, 0);
-    for (const auto& s : plan.snippets) EXPECT_EQ(s.image, 0);
+    planner.begin(480, 800, one.data(), one.size(), seed);
+    EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - CollagePlanner::COVER_PERCENT));
+    for (int i = 0; i < planner.size(); ++i) EXPECT_EQ(planner.at(i).image, 0);
   }
 }
 
 TEST(CollagePlanner, EmptyListPlansNothing) {
   CollagePlanner planner;
   planner.begin(480, 800, nullptr, 0, 7);
-  CollageSnippet snippet{};
-  EXPECT_FALSE(planner.next(snippet));
+  EXPECT_EQ(planner.size(), 0);
 }
 
-TEST(CollagePlanner, TornEdgeStaysWithinItsDepth) {
+TEST(CollagePlanner, TornEdgeAndMarginsStayWithinTheirDepth) {
   for (uint32_t seed = 1; seed <= 50; ++seed) {
     for (int edge = 0; edge < 4; ++edge) {
       for (int pos = 0; pos < 1000; ++pos) {
@@ -100,6 +139,54 @@ TEST(CollagePlanner, TornEdgeStaysWithinItsDepth) {
         EXPECT_GE(cut, 0);
         EXPECT_LE(cut, COLLAGE_TEAR_MAX);
       }
+      CollageSnippet s{};
+      s.seed = seed * 2654435761u;
+      s.border = 4;
+      EXPECT_GE(collageMargin(s, edge), 4);
+      EXPECT_LE(collageMargin(s, edge), 6);
     }
   }
+}
+
+TEST(CollagePlanner, FramedRegionsComeFromTheMiddleThirdAndUpperTwoThirds) {
+  CollagePlanner planner;
+  for (uint32_t seed = 1; seed <= 300; ++seed) {
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    for (int i = 0; i < planner.size(); ++i) {
+      for (int c = 0; c < CollagePlanner::REGION_CANDIDATES; ++c) {
+        CollageSnippet r{};
+        planner.region(i, c, r, /*framed=*/true);
+        expectSourceInside(r, kImages, seed);
+        const int64_t imageW = static_cast<int64_t>(kImages[r.image].width) << 16;
+        const int64_t imageH = static_cast<int64_t>(kImages[r.image].height) << 16;
+        const int64_t spanX = static_cast<int64_t>(r.width) * r.step;
+        const int64_t spanY = static_cast<int64_t>(r.height) * r.step;
+        const int64_t third = imageW / 3;
+        if (spanX * 2 < imageW) {
+          if (spanX <= third) {
+            EXPECT_GE(r.srcX, third) << "seed " << seed;
+            EXPECT_LE(r.srcX + spanX, 2 * third) << "seed " << seed;
+          } else {
+            EXPECT_LE(r.srcX, third) << "seed " << seed;
+            EXPECT_GE(r.srcX + spanX, 2 * third) << "seed " << seed;
+          }
+        }
+        if (spanY * 100 < imageH * 66) EXPECT_LE(r.srcY + spanY, imageH * 66 / 100) << "seed " << seed;
+      }
+    }
+  }
+}
+
+TEST(CollagePlanner, PiecesOnTopKeepOffProtectedHeroCores) {
+  // With all pieces on top, about 58 % of the hero cores were covered (host simulation); layered, under 1 %.
+  CollagePlanner planner;
+  int permille = 0;
+  constexpr int runs = 500;
+  for (uint32_t seed = 1; seed <= runs; ++seed) {
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    EXPECT_GE(planner.heroCount(), 2);
+    EXPECT_LE(planner.heroCount(), 3);
+    permille += planner.coveredCorePermille();
+  }
+  EXPECT_LE(permille / runs, 50);
 }

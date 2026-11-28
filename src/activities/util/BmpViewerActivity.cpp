@@ -7,6 +7,7 @@
 #include <Epub/converters/PngToFramebufferConverter.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <HalClock.h>
 #include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -14,9 +15,14 @@
 #include <esp_random.h>
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
+#include <cstdlib>
+#include <ctime>
 #include <iterator>
 
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -71,8 +77,9 @@ bool overlaySleepMode() {
 }
 }  // namespace
 
-BmpViewerActivity::BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path)
-    : Activity("BmpViewer", renderer, mappedInput), filePath(std::move(path)) {}
+BmpViewerActivity::BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path,
+                                     const bool resume)
+    : Activity("BmpViewer", renderer, mappedInput), filePath(std::move(path)), resumeSlideshow(resume) {}
 
 void BmpViewerActivity::loadSiblingImages() {
   siblingImages.clear();
@@ -195,7 +202,60 @@ void BmpViewerActivity::onEnter() {
   if (siblingImages.empty() && !filePath.empty()) {
     loadSiblingImages();
   }
+  if (resumeSlideshow) {
+    resumeSlideshow = false;
+    slideshowIntervalMs = APP_STATE.slideshowIntervalMs;
+    artStyle = static_cast<ArtStyle>(std::min(2, (APP_STATE.slideshowArt >> 1) & 3));
+    artBlankPage = (APP_STATE.slideshowArt & 8) != 0;
+    if ((APP_STATE.slideshowArt & 1) && enableArtMode()) {
+      startCollage(true);
+      return;
+    }
+  }
   showImage();
+}
+
+ScreenshotInfo BmpViewerActivity::getScreenshotInfo() const {
+  ScreenshotInfo info;
+  // With the menu open the screen shows the menu, not the collage.
+  if (!artMode || menuPopup.isActive()) return info;
+  // Date and time when the clock is set, else the first free number.
+  tm local{};
+  if (halClock.localTime(local) && local.tm_year >= 100) {
+    snprintf(info.path, sizeof(info.path), "/collages/collage-%04d%02d%02d-%02d%02d%02d.bmp", local.tm_year + 1900,
+             local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec);
+  }
+  for (int number = 1; (!info.path[0] || Storage.exists(info.path)) && number <= 9999; ++number) {
+    snprintf(info.path, sizeof(info.path), "/collages/collage-%04d.bmp", number);
+  }
+  return info;
+}
+
+void BmpViewerActivity::onScreenshotSaved(const char* path) {
+  if (menuPopup.isActive()) {
+    // The screenshot flash reuses the stored-frame slot, so the copy of the collage under the menu is gone:
+    // closing the menu starts a new collage instead.
+    collagePageStored = false;
+    return;
+  }
+  if (!artMode) return;
+  APP_STATE.lastCollagePath = path;
+  if (!APP_STATE.saveToFile()) LOG_ERR("BMP", "Failed to remember the saved collage");
+}
+
+void BmpViewerActivity::rememberSlideshow() const {
+  // Only a running slideshow or art mode is worth coming back to from Home.
+  if (slideshowIntervalMs == 0 && !artMode) return;
+  const uint8_t art =
+      static_cast<uint8_t>((artMode ? 1 : 0) | (static_cast<int>(artStyle) << 1) | (artBlankPage ? 8 : 0));
+  if (APP_STATE.slideshowPath == filePath && APP_STATE.slideshowIntervalMs == slideshowIntervalMs &&
+      APP_STATE.slideshowArt == art) {
+    return;
+  }
+  APP_STATE.slideshowPath = filePath;
+  APP_STATE.slideshowIntervalMs = slideshowIntervalMs;
+  APP_STATE.slideshowArt = art;
+  if (!APP_STATE.saveToFile()) LOG_ERR("BMP", "Failed to save the slideshow state");
 }
 
 void BmpViewerActivity::showImage() {
@@ -342,6 +402,7 @@ void BmpViewerActivity::drawImage() {
 
 void BmpViewerActivity::onExit() {
   Activity::onExit();
+  rememberSlideshow();
   imageShown = false;
   slideshowIntervalMs = 0;
   menuPopup.dismiss();
@@ -542,7 +603,10 @@ void BmpViewerActivity::showMenu(const int selected) {
     add(labelled(tr(STR_ART_MODE), artMode ? tr(STR_STATE_ON) : tr(STR_STATE_OFF)), MenuItem::ArtMode, 0);
   }
   if (artMode) {
-    add(labelled(tr(STR_STYLE), artContrast ? tr(STR_FILTER_CONTRAST) : tr(STR_ART_DITHER)), MenuItem::ArtStyle, 0);
+    const char* style = artStyle == ArtStyle::Dither     ? tr(STR_ART_DITHER)
+                        : artStyle == ArtStyle::Contrast ? tr(STR_FILTER_CONTRAST)
+                                                         : tr(STR_ART_AUTO);
+    add(labelled(tr(STR_STYLE), style), MenuItem::ArtStyle, 0);
     add(labelled(tr(STR_ART_BACKGROUND), artBlankPage ? tr(STR_ART_BLANK) : tr(STR_ART_LAYER)), MenuItem::ArtBackground,
         0);
   } else if (canSetSleepCover()) {
@@ -566,7 +630,7 @@ void BmpViewerActivity::showMenu(const int selected) {
         }
         break;
       case MenuItem::ArtStyle:
-        artContrast = !artContrast;
+        artStyle = static_cast<ArtStyle>((static_cast<int>(artStyle) + 1) % 3);
         break;
       case MenuItem::ArtBackground:
         artBlankPage = !artBlankPage;
@@ -582,6 +646,7 @@ void BmpViewerActivity::showMenu(const int selected) {
 }
 
 void BmpViewerActivity::closeMenu() {
+  rememberSlideshow();
   const bool stored = collagePageStored;
   collagePageStored = false;
   if (!imageShown) {
@@ -653,8 +718,9 @@ bool BmpViewerActivity::enableArtMode() {
   if (!artNames.empty()) {
     artRowBuffer = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(maxRowBytes));
     artGray = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(maxWidth));
+    artHistograms = makeUniqueNoThrow<uint16_t[]>(2 * 256);
   }
-  if (artNames.empty() || !artRowBuffer || !artGray) {
+  if (artNames.empty() || !artRowBuffer || !artGray || !artHistograms) {
     LOG_ERR("BMP", "Art mode unavailable: %zu usable BMPs", artNames.size());
     disableArtMode();
     return false;
@@ -672,6 +738,7 @@ void BmpViewerActivity::disableArtMode() {
   artSizes.shrink_to_fit();
   artRowBuffer.reset();
   artGray.reset();
+  artHistograms.reset();
 }
 
 void BmpViewerActivity::startCollage(const bool blank) {
@@ -679,30 +746,118 @@ void BmpViewerActivity::startCollage(const bool blank) {
   planner.begin(renderer.getScreenWidth(), renderer.getScreenHeight(), artSizes.data(), artSizes.size(), esp_random());
   collageBlank = blank || artBlankPage;
   firstSnippet = true;
+  collageIndex = 0;
   collageState = CollageState::Building;
   imageShown = true;
 }
 
+namespace {
+struct GraySplit {
+  int threshold;   // gray values up to here turn black
+  float strength;  // 0..1: how cleanly the histogram splits into dark and light (Otsu's eta)
+};
+
+// Otsu's method: the threshold that best separates the histogram into two classes.
+GraySplit splitGrays(const uint16_t* histogram) {
+  uint32_t total = 0;
+  uint32_t sumAll = 0;
+  for (int i = 0; i < 256; ++i) {
+    total += histogram[i];
+    sumAll += static_cast<uint32_t>(i) * histogram[i];
+  }
+  if (total == 0) return {127, 0.0f};
+  const float mean = static_cast<float>(sumAll) / static_cast<float>(total);
+  float variance = 0;
+  for (int i = 0; i < 256; ++i) {
+    const float d = static_cast<float>(i) - mean;
+    variance += d * d * static_cast<float>(histogram[i]);
+  }
+  float best = 0;
+  int threshold = 127;
+  uint32_t weightBelow = 0;
+  uint32_t sumBelow = 0;
+  for (int t = 0; t < 255; ++t) {
+    weightBelow += histogram[t];
+    sumBelow += static_cast<uint32_t>(t) * histogram[t];
+    if (weightBelow == 0) continue;
+    const uint32_t weightAbove = total - weightBelow;
+    if (weightAbove == 0) break;
+    const float meanBelow = static_cast<float>(sumBelow) / static_cast<float>(weightBelow);
+    const float meanAbove = static_cast<float>(sumAll - sumBelow) / static_cast<float>(weightAbove);
+    const float between = static_cast<float>(weightBelow) * static_cast<float>(weightAbove) * (meanBelow - meanAbove) *
+                          (meanBelow - meanAbove);
+    if (between > best) {
+      best = between;
+      threshold = t;
+    }
+  }
+  return {threshold, variance > 0 ? best / (static_cast<float>(total) * variance) : 0.0f};
+}
+}  // namespace
+
 void BmpViewerActivity::stepCollage() {
-  CollageSnippet snippet{};
   RenderLock lock;
-  if (!planner.next(snippet)) {
+  if (collageIndex >= planner.size()) {
     // A clean refresh once the collage is complete clears the ghosting of the fast refreshes.
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     collageState = CollageState::Shown;
     lastImageShownMs = millis();
     return;
   }
-  if (firstSnippet && collageBlank) renderer.clearScreen();
-  if (!drawSnippet(snippet)) LOG_ERR("BMP", "Collage snippet from %s failed", artNames[snippet.image].c_str());
-  renderer.displayBuffer(firstSnippet && collageBlank ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  const bool clean = firstSnippet && collageBlank;
+  if (clean) renderer.clearScreen();
+  const auto drawNext = [this] {
+    if (!drawSnippet(collageIndex)) {
+      LOG_ERR("BMP", "Collage snippet from %s failed", artNames[planner.at(collageIndex).image].c_str());
+    }
+    ++collageIndex;
+  };
+  drawNext();
+  // Two small pieces share one refresh to keep the pace.
+  if (planner.isSmall(collageIndex - 1) && collageIndex < planner.size() && planner.isSmall(collageIndex)) drawNext();
+  renderer.displayBuffer(clean ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstSnippet = false;
 }
 
-bool BmpViewerActivity::drawSnippet(const CollageSnippet& snippet) {
+uint8_t BmpViewerActivity::sampleRegion(const Bitmap& bitmap, const CollageSnippet& region, uint16_t* histogram,
+                                        int& spread) const {
+  // A coarse grid of the region's pixels: enough for brightness and a threshold, cheap on SD reads.
+  constexpr int SAMPLE_ROWS = 6;
+  constexpr int SAMPLE_COLUMNS = 48;
+  std::fill(histogram, histogram + 256, 0);
+  uint32_t count = 0;
+  uint32_t sum = 0;
+  uint32_t sumSquares = 0;
+  for (int r = 0; r < SAMPLE_ROWS; ++r) {
+    const int ly = (region.height - 1) * (2 * r + 1) / (2 * SAMPLE_ROWS);
+    const int row = std::min(bitmap.getHeight() - 1,
+                             static_cast<int>((region.srcY + static_cast<int64_t>(ly) * region.step) >> 16));
+    if (bitmap.readRowGray(row, artGray.get(), artRowBuffer.get()) != BmpReaderError::Ok) continue;
+    for (int c = 0; c < SAMPLE_COLUMNS; ++c) {
+      const int lx = (region.width - 1) * (2 * c + 1) / (2 * SAMPLE_COLUMNS);
+      const int column = std::min(bitmap.getWidth() - 1,
+                                  static_cast<int>((region.srcX + static_cast<int64_t>(lx) * region.step) >> 16));
+      const uint8_t value = artGray[column];
+      ++histogram[value];
+      ++count;
+      sum += value;
+      sumSquares += static_cast<uint32_t>(value) * value;
+    }
+  }
+  if (count == 0) {
+    spread = 0;
+    return 128;
+  }
+  const uint32_t mean = sum / count;
+  const uint32_t meanSquares = sumSquares / count;
+  spread = static_cast<int>(std::sqrt(static_cast<float>(meanSquares > mean * mean ? meanSquares - mean * mean : 0)));
+  return static_cast<uint8_t>(mean);
+}
+
+bool BmpViewerActivity::drawSnippet(const int index) {
   std::string path = FsHelpers::extractFolderPath(filePath);
   if (path.empty() || path.back() != '/') path += "/";
-  path += artNames[snippet.image];
+  path += artNames[planner.at(index).image];
   HalFile file;
   if (!Storage.openFileForRead("BMP", path, file)) return false;
   Bitmap bitmap(file);
@@ -710,49 +865,123 @@ bool BmpViewerActivity::drawSnippet(const CollageSnippet& snippet) {
   const int imageWidth = bitmap.getWidth();
   const int imageHeight = bitmap.getHeight();
 
+  // Of a few candidate regions, take the one that evens out dark and light with the neighbours;
+  // without neighbours, the one with the most contrast.
+  uint16_t* histogram = artHistograms.get();
+  uint16_t* bestHistogram = histogram + 256;
+  const int target = planner.neighbourBrightness(index);
+  CollageSnippet best = planner.at(index);
+  int bestSpread = 0;
+  uint8_t bestMean = 128;
+  const auto chooseRegion = [&](const bool framed) {
+    int bestScore = INT32_MAX;
+    for (int candidate = 0; candidate < CollagePlanner::REGION_CANDIDATES; ++candidate) {
+      CollageSnippet region{};
+      planner.region(index, candidate, region, framed);
+      int spread = 0;
+      const uint8_t mean = sampleRegion(bitmap, region, histogram, spread);
+      const int score = target < 0 ? -spread : std::abs((mean + target) / 2 - 128) * 2 - spread / 4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = region;
+        bestSpread = spread;
+        bestMean = mean;
+        std::copy(histogram, histogram + 256, bestHistogram);
+      }
+    }
+  };
+
+  // Dithered pieces show the parts of a picture where its subject usually is (see CollagePlanner::region).
+  bool contrast = artStyle == ArtStyle::Contrast;
+  chooseRegion(/*framed=*/artStyle == ArtStyle::Dither);
+  if (artStyle == ArtStyle::Auto) {
+    // Auto: hard black/white only where the piece splits cleanly into dark and light.
+    const GraySplit split = splitGrays(bestHistogram);
+    contrast = split.strength >= 0.72f && bestSpread >= 28;
+    if (!contrast) chooseRegion(/*framed=*/true);
+  }
+  int threshold = 127;
+  if (contrast) {
+    const GraySplit split = splitGrays(bestHistogram);
+    if (bestSpread >= 6) threshold = split.threshold;
+  }
+  planner.accept(index, best, bestMean);
+  const CollageSnippet& s = planner.at(index);
+
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
-  const int yStart = std::max<int>(0, snippet.y);
-  const int yEnd = std::min(screenHeight, snippet.y + snippet.height);
-  const int lastRow = snippet.height - 1;
-  const int edgeBand = COLLAGE_TEAR_MAX + snippet.border;
-  const uint32_t seed = snippet.tearSeed;
+  const int lastRow = s.height - 1;
+  const int margins[4] = {collageMargin(s, 0), collageMargin(s, 1), collageMargin(s, 2), collageMargin(s, 3)};
+  // Rows this close to the top or bottom need the per-column tear and margin checks.
+  constexpr int EDGE_BAND = COLLAGE_TEAR_MAX + 8;
   uint8_t* gray = artGray.get();
 
   DirectPixelWriter writer;
   writer.init(renderer);
   int loadedRow = -1;
-  for (int py = yStart; py < yEnd; ++py) {
-    const int ly = py - snippet.y;
-    const int left = collageTear(seed, 0, ly);
-    const int right = snippet.width - 1 - collageTear(seed, 1, ly);
-    // Only rows near the top and bottom edge need the per-column tear.
-    const bool nearEdge = ly < edgeBand || ly > lastRow - edgeBand;
-    const int sourceRow =
-        std::min(imageHeight - 1, static_cast<int>((snippet.srcY + static_cast<int64_t>(ly) * snippet.step) >> 16));
-    if (sourceRow != loadedRow) {
-      if (bitmap.readRowGray(sourceRow, gray, artRowBuffer.get()) != BmpReaderError::Ok) return false;
-      loadedRow = sourceRow;
+  const int yEnd = std::min(screenHeight, s.y + s.height + COLLAGE_SHADOW);
+  for (int py = std::max<int>(0, s.y); py < yEnd; ++py) {
+    const int ly = py - s.y;
+    const bool paperRow = ly < s.height;
+    const int left = paperRow ? collageTear(s.seed, 0, ly) : 0;
+    const int right = paperRow ? s.width - 1 - collageTear(s.seed, 1, ly) : -1;
+    const int sy = ly - COLLAGE_SHADOW;
+    const bool shadowRow = sy >= 0 && sy < s.height;
+    const int shadowLeft = shadowRow ? collageTear(s.seed, 0, sy) + COLLAGE_SHADOW : 0;
+    const int shadowRight = shadowRow ? s.width - 1 - collageTear(s.seed, 1, sy) + COLLAGE_SHADOW : -1;
+    const int from = std::min(paperRow ? left : INT32_MAX, shadowRow ? shadowLeft : INT32_MAX);
+    const int to = std::max(right, shadowRight);
+    if (from > to) continue;
+    if (paperRow) {
+      const int row = std::min(imageHeight - 1, static_cast<int>((s.srcY + static_cast<int64_t>(ly) * s.step) >> 16));
+      if (row != loadedRow) {
+        if (bitmap.readRowGray(row, gray, artRowBuffer.get()) != BmpReaderError::Ok) return false;
+        loadedRow = row;
+      }
     }
+    const bool nearEdge = ly < EDGE_BAND || ly > lastRow - EDGE_BAND;
+    const bool shadowNearEdge = sy < EDGE_BAND || sy > lastRow - EDGE_BAND;
+    const int xFrom = std::max(0, s.x + from);
+    const int xTo = std::min(screenWidth - 1, s.x + to);
     writer.beginRow(py);
-    const int xFrom = std::max(0, snippet.x + left);
-    const int xTo = std::min(screenWidth - 1, snippet.x + right);
-    int64_t sourceX = snippet.srcX + static_cast<int64_t>(xFrom - snippet.x) * snippet.step;
-    for (int px = xFrom; px <= xTo; ++px, sourceX += snippet.step) {
-      const int lx = px - snippet.x;
-      int distance = std::min(lx - left, right - lx);
-      if (nearEdge) {
-        const int top = collageTear(seed, 2, lx);
-        const int bottom = lastRow - collageTear(seed, 3, lx);
-        if (ly < top || ly > bottom) continue;
-        distance = std::min({distance, ly - top, bottom - ly});
+    int64_t sourceX = s.srcX + static_cast<int64_t>(xFrom - s.x) * s.step;
+    for (int px = xFrom; px <= xTo; ++px, sourceX += s.step) {
+      const int lx = px - s.x;
+      if (paperRow && lx >= left && lx <= right) {
+        int top = 0;
+        int bottom = lastRow;
+        if (nearEdge) {
+          top = collageTear(s.seed, 2, lx);
+          bottom = lastRow - collageTear(s.seed, 3, lx);
+        }
+        if (ly >= top && ly <= bottom) {
+          const int toLeft = lx - left;
+          const int toRight = right - lx;
+          const int toTop = ly - top;
+          const int toBottom = bottom - ly;
+          bool white = toLeft < margins[0] || toRight < margins[1] || toTop < margins[2] || toBottom < margins[3];
+          // Paper fibres: the margin frays by a pixel here and there.
+          if (!white &&
+              (toLeft == margins[0] || toRight == margins[1] || toTop == margins[2] || toBottom == margins[3])) {
+            white =
+                (collageHash(s.seed ^ (static_cast<uint32_t>(lx) * 131u + static_cast<uint32_t>(ly) * 977u)) & 3) == 0;
+          }
+          bool black = false;
+          if (!white) {
+            const uint8_t value = gray[std::min(imageWidth - 1, static_cast<int>(sourceX >> 16))];
+            black = contrast ? value <= threshold : value < bayer4x4[py & 3][px & 3] * 16 + 8;
+          }
+          writer.writePixel(px, black ? 0 : 3, /*writeWhiteInBw=*/true);
+          continue;
+        }
       }
-      bool black = false;
-      if (distance >= snippet.border) {
-        const uint8_t value = gray[std::min(imageWidth - 1, static_cast<int>(sourceX >> 16))];
-        black = artContrast ? value < 128 : value < bayer4x4[py & 3][px & 3] * 16 + 8;
+      // Drop shadow: a 50 % dot pattern darkening whatever lies below and right of the paper.
+      if (shadowRow && lx >= shadowLeft && lx <= shadowRight && ((px + py) & 1) == 0) {
+        const int sx = lx - COLLAGE_SHADOW;
+        const bool inside =
+            !shadowNearEdge || (sy >= collageTear(s.seed, 2, sx) && sy <= lastRow - collageTear(s.seed, 3, sx));
+        if (inside) writer.writePixel(px, 0);
       }
-      writer.writePixel(px, black ? 0 : 3, /*writeWhiteInBw=*/true);
     }
   }
   return true;

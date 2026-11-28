@@ -11,4 +11,6 @@ struct ScreenshotInfo {
   int progressPercent = 0;  // 0-100 whole-book progress
   // 0-100 whole-book progress at the bottom of the visible page: 100 on the last page.
   int endProgressPercent = 0;
+  // When set, the screenshot is saved exactly here and reported back (Activity::onScreenshotSaved).
+  char path[64] = {};
 };

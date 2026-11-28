@@ -28,7 +28,7 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
 
 - **Highlights and clippings**: highlight text in EPUBs and save excerpts as clippings. Use the reader menu on button devices, or hold a word and drag the selection handles on touch devices. Look up selected words or phrases in the dictionary. Enable Sync Clippings to sync saved excerpts through a compatible CrossPoint Sync server. See [Clippings and Highlights](USER_GUIDE.md#53-clippings-and-highlights).
 
-- **Image viewer, slideshow and art mode** (crossscholl): step through the images in a folder with the buttons or a Bluetooth page turner. Press Confirm to start a slideshow (10 s to 1 h per image; hints and loading popups stay hidden). Art mode turns the folder's BMP files into collages of torn paper snippets from 3 to 10 random images, assembled piece by piece on screen, in dither or high-contrast style. See [Browse Files](USER_GUIDE.md#33-browse-files-screen).
+- **Image viewer, slideshow and art mode** (crossscholl): step through the images in a folder with the buttons or a Bluetooth page turner. Press Confirm to start a slideshow (10 s to 1 h per image; hints and loading popups stay hidden). Art mode turns the folder's BMP files into scrapbook-like collages of torn, shadowed paper snippets from 4 to 9 random images, assembled piece by piece on screen, in dither, contrast or automatic style. See [Browse Files](USER_GUIDE.md#33-browse-files-screen).
 
 - **Screenshots.**
 

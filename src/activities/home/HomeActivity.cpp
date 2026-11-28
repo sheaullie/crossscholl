@@ -35,6 +35,7 @@ int HomeActivity::getMenuItemCount() const {
   if (slotItem() != HomeMenuItem::NONE) {
     count++;
   }
+  if (hasSlideshow) count++;
   return count;
 }
 
@@ -261,8 +262,10 @@ void HomeActivity::onEnter() {
     continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
+  hasSlideshow = !coverGridUi && !APP_STATE.slideshowPath.empty() && Storage.exists(APP_STATE.slideshowPath.c_str());
   const auto base = static_cast<int>(recentBooks.size());
-  selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
+  selectorIndex =
+      initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem(), hasSlideshow);
 
   // Trigger first update
   requestUpdate();
@@ -324,12 +327,15 @@ void HomeActivity::loop() {
       return;
     }
     const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
-    switch (indexToMenuItem(menuIndex, slotItem())) {
+    switch (indexToMenuItem(menuIndex, slotItem(), hasSlideshow)) {
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
         break;
       case HomeMenuItem::LIBRARY:
         onLibraryOpen();
+        break;
+      case HomeMenuItem::SLIDESHOW:
+        onSlideshowOpen();
         break;
       case HomeMenuItem::PLUGINS:
         onPluginsOpen();
@@ -561,6 +567,10 @@ void HomeActivity::render(RenderLock&&) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
     menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
   }
+  if (hasSlideshow) {
+    menuItems.insert(menuItems.begin() + 2, tr(STR_PICTURE_SHOW));
+    menuIcons.insert(menuIcons.begin() + 2, Image);
+  }
 
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
     // Insert Continue Reading at the top if enabled in theme
@@ -595,6 +605,8 @@ void HomeActivity::render(RenderLock&&) {
 void HomeActivity::onRecentBookSelected(const std::string& path) { activityManager.goToReader(path); }
 
 void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(); }
+
+void HomeActivity::onSlideshowOpen() { activityManager.goToSlideshow(); }
 
 void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 
