@@ -26,6 +26,7 @@ struct CollageSnippet {
   int32_t step;
   uint32_t seed;   // torn edge, paper margins and source regions
   uint8_t border;  // base white paper margin inside the torn edge
+  bool whole;      // a hero: shows its whole picture, scaled to fill the piece (only the overhang is cut)
 };
 
 // Deepest a torn edge cuts into its snippet.
@@ -76,7 +77,7 @@ class CollagePlanner {
   static constexpr int MAX_IMAGES = 12;
   static constexpr int MAX_HEROES = 4;
   static constexpr int MAX_SNIPPETS = 48;  // ~15 on average; the headroom covers rare scattered layouts
-  static constexpr int REGION_CANDIDATES = 3;
+  static constexpr int REGION_CANDIDATES = 4;
   static constexpr int CELL = 16;
   static constexpr int MAX_CELLS = 4096;  // up to 1024 x 1024 px of screen
 
@@ -91,9 +92,13 @@ class CollagePlanner {
   bool isSmall(int index) const;
 
   // Candidate source region `candidate` (0..REGION_CANDIDATES-1) of snippet `index` into srcX/srcY/step.
-  // Framed (for dithered pieces): a window narrower than half the image comes from its middle third, one lower
-  // than two thirds of the image from its upper two thirds, where subjects usually are.
-  void region(int index, int candidate, CollageSnippet& out, bool framed = false) const;
+  // Windows centre where subjects usually are: down, candidate 0 on the upper thirds line (a head, the
+  // mountain), 1 on the middle, 2 on the lower thirds line (boots, the village), the last anywhere; across,
+  // mostly on the middle, else on a thirds line or anywhere. A hero shows its whole picture scaled to fill it.
+  // The renderer picks the candidate with the most detail.
+  void region(int index, int candidate, CollageSnippet& out) const;
+  // How much (0..1000) of `region` an accepted snippet of the same image already shows.
+  int repeatPermille(int index, const CollageSnippet& region) const;
   // Commits the region the renderer picked and the mean brightness it measured there.
   void accept(int index, const CollageSnippet& chosen, uint8_t brightness);
   // Area-weighted mean brightness of accepted snippets near `index`, or -1 when none is near.
@@ -116,7 +121,9 @@ class CollagePlanner {
     float h;
     float mass;
     bool hero;
-    bool shielded;  // a hero whose core the other pieces keep off
+    bool shielded;   // a hero whose core the other pieces keep off
+    uint16_t image;  // a hero's picture, chosen first so the piece can take its shape
+    bool whole;      // the hero that shows (nearly) its whole picture
   };
 
   uint32_t random();
@@ -129,7 +136,7 @@ class CollagePlanner {
   void markCore(const Piece& hero);
   void layer();
   void relax(Piece* pieces, int pieceCount);
-  void add(int x, int y, int w, int h, uint16_t image);
+  void add(int x, int y, int w, int h, uint16_t image, bool whole = false);
   void addFillers();
 
   const CollageImage* images = nullptr;
@@ -151,7 +158,7 @@ class CollagePlanner {
   int firstHero = 0;
   int smallArea = 0;
   CollageSnippet snippets[MAX_SNIPPETS] = {};
-  int16_t brightness[MAX_SNIPPETS] = {};
+  int16_t brightness[MAX_SNIPPETS] = {};  // -1 until accept(): also marks the snippets with a chosen region
   uint8_t coverage[MAX_CELLS / 8] = {};
   // Cells of the heroes' cores, where their subject usually is: other pieces keep off them.
   uint8_t core[MAX_CELLS / 8] = {};
