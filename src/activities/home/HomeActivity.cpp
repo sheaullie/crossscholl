@@ -262,7 +262,8 @@ void HomeActivity::onEnter() {
     continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
-  hasSlideshow = !coverGridUi && !APP_STATE.slideshowPath.empty() && Storage.exists(APP_STATE.slideshowPath.c_str());
+  // The Picture show menu is always offered.
+  hasSlideshow = !coverGridUi;
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex =
       initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem(), hasSlideshow);
@@ -334,7 +335,7 @@ void HomeActivity::loop() {
       case HomeMenuItem::LIBRARY:
         onLibraryOpen();
         break;
-      case HomeMenuItem::SLIDESHOW:
+      case HomeMenuItem::PICTURE_SHOW:
         onSlideshowOpen();
         break;
       case HomeMenuItem::PLUGINS:
@@ -606,7 +607,8 @@ void HomeActivity::onRecentBookSelected(const std::string& path) { activityManag
 
 void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(); }
 
-void HomeActivity::onSlideshowOpen() { activityManager.goToSlideshow(); }
+// The Picture show menu; its first row starts the show.
+void HomeActivity::onSlideshowOpen() { activityManager.goToSlideshowMenu(); }
 
 void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 

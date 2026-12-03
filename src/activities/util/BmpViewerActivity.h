@@ -15,9 +15,11 @@ class Bitmap;
 
 class BmpViewerActivity final : public Activity {
  public:
-  // resumeSlideshow: restart the slideshow or art mode saved in APP_STATE (Home > Picture show).
+  // Single: one picture opened from the file browser. Show: the Picture show with the options in SLIDESHOW.
+  // Resumed: the Picture show after switching on again, with its last frame already back in the framebuffer.
+  enum class Launch : uint8_t { Single, Show, Resumed };
   BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string filePath,
-                    bool resumeSlideshow = false);
+                    Launch launch = Launch::Single);
 
   void onEnter() override;
   void onExit() override;
@@ -25,10 +27,14 @@ class BmpViewerActivity final : public Activity {
   void render(RenderLock&&) override;
   bool preventAutoSleep() override { return slideshowIntervalMs != 0 || collageState == CollageState::Building; }
   // Lets a Bluetooth page turner step through the folder like the side buttons.
-  bool acceptsRemoteInput() const override { return imageShown; }
+  // Off while saving power: the radio stays off until a button wakes the show.
+  bool acceptsRemoteInput() const override { return imageShown && !powerSaving; }
+  // A running slideshow or art mode: Back leads to the Picture show menu, switching off keeps the picture.
+  bool isPictureShow() const override { return slideshowIntervalMs != 0 || artMode; }
   // Art mode: the screenshot buttons save the collage to /collages/ under a name never used before.
   ScreenshotInfo getScreenshotInfo() const override;
   void onScreenshotSaved(const char* path) override;
+  void prepareForSleep() override { sleepPending = true; }
 
  private:
   enum class CollageState : uint8_t { Off, Building, Shown };
@@ -53,6 +59,13 @@ class BmpViewerActivity final : public Activity {
   // Art mode: collages of torn snippets from the folder's BMP files.
   bool folderHasBmp() const;
   void rememberSlideshow() const;
+  CollageParams collageParams() const;
+  void leave();
+
+  // Power saving for long intervals: Bluetooth off and light sleep until the next change or a button press.
+  bool mayNap() const;
+  void nap();
+  void wakeUp();
   bool enableArtMode();
   void disableArtMode();
   void startCollage(bool blank);
@@ -62,7 +75,7 @@ class BmpViewerActivity final : public Activity {
   void handleCollageInput();
 
   std::string filePath;
-  bool resumeSlideshow = false;
+  Launch launch = Launch::Single;
   std::vector<std::string> siblingImages;
   int currentImageIndex = -1;
   OptionPopup menuPopup;
@@ -70,14 +83,14 @@ class BmpViewerActivity final : public Activity {
   uint32_t slideshowIntervalMs = 0;
   unsigned long lastImageShownMs = 0;
   bool imageShown = false;
+  bool sleepPending = false;         // leaving for sleep: a Picture show keeps its picture on screen
+  bool powerSaving = false;          // Bluetooth off; the show changes on its own until a button wakes it
+  bool swallowUntilRelease = false;  // the button press that woke the show does nothing else
+  unsigned long lastInputMs = 0;
 
-  // Art mode, kept only while this screen is open.
+  // Art mode; its style and look come from SLIDESHOW. Contrast: hard black/white at a threshold fitted to each
+  // snippet. Auto: contrast where a snippet splits clearly into dark and light, dither elsewhere.
   bool artMode = false;
-  enum class ArtStyle : uint8_t { Dither, Contrast, Auto };
-  // Contrast: hard black/white at a threshold fitted to each snippet. Auto: contrast where a snippet splits
-  // clearly into dark and light, dither elsewhere.
-  ArtStyle artStyle = ArtStyle::Auto;
-  bool artBlankPage = false;  // start each collage on white instead of over the last one
   CollageState collageState = CollageState::Off;
   bool collageBlank = false;
   bool firstSnippet = false;

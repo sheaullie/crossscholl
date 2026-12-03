@@ -59,19 +59,30 @@ inline int collageMargin(const CollageSnippet& s, const int edge) {
   return s.border + static_cast<int>((s.seed >> (8 + 2 * edge)) % 3);
 }
 
+// The tunable look of a collage (Picture show menu); out-of-range values are clamped by begin().
+struct CollageParams {
+  uint8_t minImages = 4;
+  uint8_t maxImages = 9;
+  uint8_t heroes = 0;           // 0: two or three at random
+  uint8_t pieces = 12;          // medium pieces, give or take one
+  uint8_t coverPercent = 90;    // share of the screen the paper covers; the rest shows what was there
+  uint8_t belowPercent = 50;    // share of the other pieces laid below the heroes
+  uint8_t protectPercent = 75;  // chance that a hero keeps its core free
+  uint16_t maxZoomPercent = 200;
+};
+
 class CollagePlanner {
  public:
-  static constexpr int MIN_IMAGES = 4;
-  static constexpr int MAX_IMAGES = 9;
+  static constexpr int MAX_IMAGES = 12;
+  static constexpr int MAX_HEROES = 4;
   static constexpr int MAX_SNIPPETS = 48;  // ~15 on average; the headroom covers rare scattered layouts
-  // Share of the screen the paper covers; the rest shows the last collage (or white on a blank page).
-  static constexpr int COVER_PERCENT = 90;
   static constexpr int REGION_CANDIDATES = 3;
   static constexpr int CELL = 16;
   static constexpr int MAX_CELLS = 4096;  // up to 1024 x 1024 px of screen
 
   // Plans a new collage. `images` must stay valid until the collage is done.
-  void begin(int screenWidth, int screenHeight, const CollageImage* images, size_t imageCount, uint32_t seed);
+  void begin(int screenWidth, int screenHeight, const CollageImage* images, size_t imageCount, uint32_t seed,
+             const CollageParams& params = {});
 
   // Snippets in drawing order (see heroStart()).
   int size() const { return count; }
@@ -132,6 +143,7 @@ class CollagePlanner {
   uint32_t state = 1;
   uint32_t noiseSeed = 0;
   uint16_t chosenImages[MAX_IMAGES] = {};
+  CollageParams params;
   int chosen = 0;
   int nextChosen = 0;
   int count = 0;

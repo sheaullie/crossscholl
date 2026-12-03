@@ -18,6 +18,7 @@
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
+#include "SlideshowSettings.h"
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
 #include "browser/OpdsBookBrowserActivity.h"
@@ -34,6 +35,7 @@
 #include "reader/RemoteTurnGate.h"
 #include "settings/OpdsServerListActivity.h"
 #include "settings/SettingsListActivity.h"
+#include "slideshow/SlideshowMenuActivity.h"
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
@@ -361,15 +363,26 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
   }
 }
 
-void ActivityManager::goToSlideshow() {
-  const std::string& path = APP_STATE.slideshowPath;
-  if (path.empty() || !Storage.exists(path.c_str())) {
-    goToFileBrowser();
+void ActivityManager::goToSlideshow(const bool resumed) {
+  std::string start = SLIDESHOW.startImage();
+  if (start.empty()) {
+    goToSlideshowMenu();
     return;
   }
-  auto activity = makeUniqueNoThrow<BmpViewerActivity>(renderer, mappedInput, path, /*resumeSlideshow=*/true);
+  auto activity = makeUniqueNoThrow<BmpViewerActivity>(
+      renderer, mappedInput, std::move(start),
+      resumed ? BmpViewerActivity::Launch::Resumed : BmpViewerActivity::Launch::Show);
   if (!activity) {
     LOG_ERR("ACT", "OOM: bitmap viewer activity");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
+void ActivityManager::goToSlideshowMenu() {
+  auto activity = makeUniqueNoThrow<SlideshowMenuActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: Picture show menu");
     return;
   }
   replaceActivity(std::move(activity));
@@ -437,6 +450,8 @@ bool ActivityManager::preventAutoSleep() const { return currentActivity && curre
 bool ActivityManager::requiresExclusiveStorageLoop() const {
   return currentActivity && currentActivity->requiresExclusiveStorageLoop();
 }
+
+bool ActivityManager::isPictureShow() const { return currentActivity && currentActivity->isPictureShow(); }
 
 bool ActivityManager::isReaderActivity() const {
   return std::any_of(stackActivities.begin(), stackActivities.end(),

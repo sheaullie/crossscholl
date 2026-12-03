@@ -256,6 +256,7 @@ inline SettingInfo buildShortPowerButtonSetting() {
 inline std::vector<ShortPowerButtonOption> doublePowerButtonOptions() {
   auto options = shortPowerButtonOptions();
   if (Frontlight.present()) options.push_back({StrId::STR_FRONTLIGHT, CrossPointSettings::PWR_FRONTLIGHT});
+  options.push_back({StrId::STR_PREVIOUS_BOOK, CrossPointSettings::PWR_PREVIOUS_BOOK});
   return options;
 }
 

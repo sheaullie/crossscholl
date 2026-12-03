@@ -1,0 +1,66 @@
+#pragma once
+#include <ArduinoJson.h>
+#include <PersistableStore.h>
+
+#include <cstdint>
+#include <string>
+
+// Picture show (slideshow and art-mode collages): the options of the Picture show menu and where it left off.
+class SlideshowSettings : public PersistableStore<SlideshowSettings> {
+  SlideshowSettings() = default;
+
+  friend class PersistableStore<SlideshowSettings>;
+
+ public:
+  enum Mode : uint8_t { PLAIN = 0, ART = 1, MODE_COUNT };
+  enum Style : uint8_t { DITHER = 0, CONTRAST = 1, AUTO = 2, STYLE_COUNT };
+
+  static constexpr int INTERVAL_COUNT = 9;
+  static constexpr uint32_t INTERVAL_SECONDS[INTERVAL_COUNT] = {10, 30, 60, 300, 1800, 3600, 21600, 43200, 86400};
+  static constexpr const char* INTERVAL_LABELS[INTERVAL_COUNT] = {"10 s", "30 s", "1 min", "5 min", "30 min",
+                                                                  "1 h",  "6 h",  "12 h",  "24 h"};
+  // From this interval on (5 min) the show saves power between changes.
+  static constexpr uint8_t POWER_SAVE_FROM_INTERVAL = 3;
+
+  // Choices for the art-mode menu rows.
+  static constexpr int HERO_CHOICES = 5;  // 0: two or three at random, else that many
+  static constexpr int PROTECT_CHOICES = 4;
+  static constexpr uint8_t PROTECT_PERCENT[PROTECT_CHOICES] = {0, 50, 75, 100};
+  static constexpr int ZOOM_CHOICES = 4;
+  static constexpr uint16_t ZOOM_PERCENT[ZOOM_CHOICES] = {100, 150, 200, 300};
+
+  std::string folder;
+  std::string lastImage;  // last picture shown, to continue from
+  uint8_t mode = PLAIN;
+  uint8_t interval = 2;  // index into INTERVAL_SECONDS
+  // Art mode
+  uint8_t style = AUTO;
+  bool blankPage = false;
+  uint8_t minImages = 4;
+  uint8_t maxImages = 9;
+  uint8_t heroes = 0;
+  uint8_t pieces = 12;
+  uint8_t coverPercent = 90;
+  uint8_t belowPercent = 50;
+  uint8_t protectPercent = 75;
+  bool shadow = true;
+  uint16_t maxZoomPercent = 200;
+  // The show was running when the device was switched off: start straight into it.
+  bool resumeOnBoot = false;
+
+  uint32_t intervalMs() const { return INTERVAL_SECONDS[interval < INTERVAL_COUNT ? interval : 0] * 1000u; }
+  bool savesPower() const { return interval >= POWER_SAVE_FROM_INTERVAL; }
+  // Keeps every value in its menu range (also after hand-edited or older files).
+  void sanitize();
+  // The chosen folder exists and holds at least one picture.
+  bool hasFolder() const { return !startImage().empty(); }
+  // Where a show starts: the last picture shown when it is still in the folder, else the folder's first picture;
+  // empty when there is none.
+  std::string startImage() const;
+
+  static const char* getFilePath() { return "/.crosspoint/slideshow.json"; }
+  void toJson(JsonDocument& doc) const;
+  bool fromJson(JsonVariantConst doc);
+};
+
+#define SLIDESHOW SlideshowSettings::getInstance()

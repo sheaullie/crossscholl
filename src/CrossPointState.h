@@ -21,11 +21,9 @@ class CrossPointState : public PersistableStore<CrossPointState> {
   uint8_t readerActivityLoadCount = 0;
   bool lastSleepFromReader = false;
   bool showBootScreen = true;
-  // Last image slideshow, reopened from Home: image path, interval (0 = off) and art-mode flags
-  // (bit 0 art mode, bits 1-2 style, bit 3 blank page).
-  std::string slideshowPath;
-  uint32_t slideshowIntervalMs = 0;
-  uint8_t slideshowArt = 0;
+  // Slideshow state of older builds, read once and moved to SlideshowSettings (no longer saved here).
+  std::string legacySlideshowPath;
+  uint8_t legacySlideshowArt = 0;
   // Last art-mode collage saved with the screenshot buttons (sleep screen "Last saved collage").
   std::string lastCollagePath;
 

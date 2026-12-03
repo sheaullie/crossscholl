@@ -18,7 +18,16 @@
 class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 
-enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, SLIDESHOW, PLUGINS, OPDS_BROWSER, FILE_TRANSFER, SETTINGS_MENU };
+enum class HomeMenuItem {
+  NONE,
+  FILE_BROWSER,
+  LIBRARY,
+  PICTURE_SHOW,
+  PLUGINS,
+  OPDS_BROWSER,
+  FILE_TRANSFER,
+  SETTINGS_MENU
+};
 
 /**
  * ActivityManager
@@ -94,8 +103,10 @@ class ActivityManager {
   void goToBrowser();
   void goToPlugins();
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
-  // Reopens the last image slideshow or art-mode collages where they were left.
-  void goToSlideshow();
+  // Starts the Picture show from SLIDESHOW (resumed: its last frame is already back in the framebuffer);
+  // without a folder holding pictures it opens the Picture show menu instead.
+  void goToSlideshow(bool resumed = false);
+  void goToSlideshowMenu();
   void goToSleep(bool fromTimeout = false);
   void goToBoot();
   void goToFullScreenMessage(std::string message, EpdFontFamily::Style style = EpdFontFamily::REGULAR);
@@ -112,6 +123,8 @@ class ActivityManager {
   bool preventAutoSleep() const;
   bool requiresExclusiveStorageLoop() const;
   bool isReaderActivity() const;
+  // A Picture show is on screen (see Activity::isPictureShow()).
+  bool isPictureShow() const;
   // Bluetooth page turner (lib/BlePageTurner): the book in front, whether it has painted a page, and
   // a page or chapter turn from a remote. False when no book in front took the turn.
   bool isForegroundReader() const;

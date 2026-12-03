@@ -40,8 +40,17 @@ int CollagePlanner::noise(const int x, const int y) const {
 }
 
 void CollagePlanner::begin(const int width, const int height, const CollageImage* list, const size_t imageCount,
-                           const uint32_t seed) {
+                           const uint32_t seed, const CollageParams& settings) {
   images = list;
+  params = settings;
+  params.minImages = std::clamp<uint8_t>(params.minImages, 1, MAX_IMAGES);
+  params.maxImages = std::clamp<uint8_t>(params.maxImages, params.minImages, MAX_IMAGES);
+  params.heroes = std::min<uint8_t>(params.heroes, MAX_HEROES);
+  params.pieces = std::clamp<uint8_t>(params.pieces, 1, MAX_SNIPPETS / 2);
+  params.coverPercent = std::clamp<uint8_t>(params.coverPercent, 50, 100);
+  params.belowPercent = std::min<uint8_t>(params.belowPercent, 100);
+  params.protectPercent = std::min<uint8_t>(params.protectPercent, 100);
+  params.maxZoomPercent = std::clamp<uint16_t>(params.maxZoomPercent, 100, 400);
   screenWidth = std::max(1, width);
   screenHeight = std::max(1, height);
   base = (screenWidth + screenHeight) / 2;
@@ -65,7 +74,7 @@ void CollagePlanner::begin(const int width, const int height, const CollageImage
   if (!list || imageCount == 0) return;
 
   const int available = static_cast<int>(std::min<size_t>(imageCount, UINT16_MAX));
-  chosen = MIN_IMAGES + static_cast<int>(random(MAX_IMAGES - MIN_IMAGES + 1));
+  chosen = params.minImages + static_cast<int>(random(params.maxImages - params.minImages + 1));
   for (int i = 0; i < chosen; ++i) {
     if (available < chosen) {
       // Too few images: use each once, then repeat them with other regions.
@@ -88,7 +97,7 @@ void CollagePlanner::begin(const int width, const int height, const CollageImage
   // Heroes: two or three large pieces near distinct golden-section points.
   int points[4] = {0, 1, 2, 3};
   for (int i = 3; i > 0; --i) std::swap(points[i], points[random(i + 1)]);
-  const int heroTotal = 2 + static_cast<int>(random(2));
+  const int heroTotal = params.heroes ? params.heroes : 2 + static_cast<int>(random(2));
   for (int i = 0; i < heroTotal; ++i) {
     const float side = static_cast<float>(base) * (0.44f + 0.18f * unit());
     const float aspect = 0.75f + 0.5f * unit();
@@ -100,12 +109,12 @@ void CollagePlanner::begin(const int width, const int height, const CollageImage
     p.mass = p.w * p.h * 3.0f;
     p.hero = true;
     // Most heroes keep their core free; now and then one may be covered.
-    p.shielded = random(4) != 0;
+    p.shielded = static_cast<int>(random(100)) < params.protectPercent;
   }
 
   // Pieces: power-law sizes (many small, few large), placed where they are farthest from the others;
   // the noise field makes some regions busier (smaller pieces) and others calmer.
-  const int extra = 11 + static_cast<int>(random(4));
+  const int extra = std::max(0, params.pieces - 1 + static_cast<int>(random(3)));
   for (int i = 0; i < extra && pieceCount < MAX_SNIPPETS; ++i) {
     float bestX = 0;
     float bestY = 0;
@@ -240,11 +249,11 @@ void CollagePlanner::add(const int x, const int y, const int w, const int h, con
 }
 
 void CollagePlanner::addFillers() {
-  // Pieces for the larger gaps until about COVER_PERCENT of the screen is covered: of four tries aimed at
+  // Pieces for the larger gaps until about coverPercent of the screen is covered: of four tries aimed at
   // random uncovered cells, take the one that covers most. The rest stays open (the last collage or white).
   constexpr int TRIES = 4;
   const int total = cols * rows;
-  while (uncovered * 100 > total * (100 - COVER_PERCENT) && count < MAX_SNIPPETS) {
+  while (uncovered * 100 > total * (100 - params.coverPercent) && count < MAX_SNIPPETS) {
     int bestX = 0;
     int bestY = 0;
     int bestW = 1;
@@ -298,7 +307,7 @@ void CollagePlanner::layer() {
     }
     return false;
   };
-  const int below = (count - heroes + 1) / 2;
+  const int below = ((count - heroes) * params.belowPercent + 50) / 100;
   int placed = 0;
   for (int i = 0; i < count; ++i) {
     layerOf[i] = i < heroes ? HERO : ABOVE;
@@ -437,7 +446,7 @@ void CollagePlanner::region(const int index, const int candidate, CollageSnippet
   const int64_t imageH = static_cast<int64_t>(std::max<uint16_t>(1, images[s.image].height)) << 16;
   // Scale the image to fill the screen, zoom in up to 2x for detail, but keep the piece inside the image.
   const int64_t coverStep = std::min(imageW / screenWidth, imageH / screenHeight);
-  int64_t step = coverStep * 100 / (100 + static_cast<int>(next() % 101));
+  int64_t step = coverStep * 100 / (100 + static_cast<int>(next() % (params.maxZoomPercent - 99u)));
   step = std::clamp<int64_t>(step, 1, std::max<int64_t>(1, std::min(imageW / s.width, imageH / s.height)));
   const int64_t spanX = s.width * step;
   const int64_t spanY = s.height * step;

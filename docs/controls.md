@@ -17,7 +17,10 @@ right. The remapping preview follows this order.
 in either group changes the same setting.
 
 **Double click** offers the same actions as **Short click**, plus **Frontlight**
-to toggle the light on devices that have one. It is not offered where the power
+to toggle the light on devices that have one, and **Previous book**: it opens the
+most recently read other book, so repeated double clicks switch back and forth
+between the two latest books (each at its saved position). It works while reading
+and on Home (where it opens the last book). It is not offered where the power
 button is also Confirm. It defaults to Frontlight on X4 Pro and EEGO A4 and to
 Ignore elsewhere. With a double-click action enabled, a single
 click waits up to half a second before its action runs. A double click runs only
