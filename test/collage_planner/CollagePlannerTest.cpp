@@ -148,31 +148,82 @@ TEST(CollagePlanner, TornEdgeAndMarginsStayWithinTheirDepth) {
   }
 }
 
-TEST(CollagePlanner, FramedRegionsComeFromTheMiddleThirdAndUpperTwoThirds) {
+TEST(CollagePlanner, RegionCandidatesCentreOnTheThirdsAndMiddleLines) {
+  // Down, candidate 0 centres on the upper thirds line, 1 on the middle, 2 on the lower thirds line, give or
+  // take 1/16 of the image, unless the window is too tall to get there; windows never leave the image.
   CollagePlanner planner;
+  int hits[3] = {};
   for (uint32_t seed = 1; seed <= 300; ++seed) {
     planner.begin(480, 800, kImages.data(), kImages.size(), seed);
     for (int i = 0; i < planner.size(); ++i) {
       for (int c = 0; c < CollagePlanner::REGION_CANDIDATES; ++c) {
         CollageSnippet r{};
-        planner.region(i, c, r, /*framed=*/true);
+        planner.region(i, c, r);
         expectSourceInside(r, kImages, seed);
-        const int64_t imageW = static_cast<int64_t>(kImages[r.image].width) << 16;
+        if (c > 2) continue;
         const int64_t imageH = static_cast<int64_t>(kImages[r.image].height) << 16;
-        const int64_t spanX = static_cast<int64_t>(r.width) * r.step;
         const int64_t spanY = static_cast<int64_t>(r.height) * r.step;
-        const int64_t third = imageW / 3;
-        if (spanX * 2 < imageW) {
-          if (spanX <= third) {
-            EXPECT_GE(r.srcX, third) << "seed " << seed;
-            EXPECT_LE(r.srcX + spanX, 2 * third) << "seed " << seed;
-          } else {
-            EXPECT_LE(r.srcX, third) << "seed " << seed;
-            EXPECT_GE(r.srcX + spanX, 2 * third) << "seed " << seed;
-          }
+        const int64_t line = imageH * (c + 2) / 6;
+        const int64_t centre = r.srcY + spanY / 2;
+        const bool clamped = r.srcY == 0 || r.srcY + spanY >= imageH - 1;
+        if (!clamped) {
+          EXPECT_LE(std::abs(centre - line), imageH / 16 + 1) << "seed " << seed;
+          ++hits[c];
         }
-        if (spanY * 100 < imageH * 66) EXPECT_LE(r.srcY + spanY, imageH * 66 / 100) << "seed " << seed;
       }
+    }
+  }
+  for (const int h : hits) EXPECT_GT(h, 100);
+}
+
+TEST(CollagePlanner, AtMostOneHeroShowsNearlyItsWholePicture) {
+  CollagePlanner planner;
+  int collagesWithWhole = 0;
+  for (uint32_t seed = 1; seed <= 300; ++seed) {
+    planner.begin(480, 800, kImages.data(), kImages.size(), seed);
+    int wholes = 0;
+    for (int i = 0; i < planner.size(); ++i) {
+      if (!planner.at(i).whole) continue;
+      ++wholes;
+      CollageSnippet r{};
+      planner.region(i, 0, r);
+      expectSourceInside(r, kImages, seed);
+      const int64_t imageW = static_cast<int64_t>(kImages[r.image].width) << 16;
+      const int64_t imageH = static_cast<int64_t>(kImages[r.image].height) << 16;
+      const int64_t spanX = static_cast<int64_t>(r.width) * r.step;
+      const int64_t spanY = static_cast<int64_t>(r.height) * r.step;
+      // One axis spans at least 85 % of the picture (up to rounding of the step).
+      EXPECT_TRUE(spanX * 100 >= (imageW - 2 * r.width) * 85 || spanY * 100 >= (imageH - 2 * r.height) * 85)
+          << "seed " << seed;
+    }
+    EXPECT_LE(wholes, 1) << "seed " << seed;
+    collagesWithWhole += wholes;
+  }
+  // About 70 % of the collages have one.
+  EXPECT_GT(collagesWithWhole, 150);
+  EXPECT_LT(collagesWithWhole, 270);
+}
+
+TEST(CollagePlanner, RepeatPermilleSeesTheSameImageRegionOnly) {
+  CollagePlanner planner;
+  planner.begin(480, 800, kImages.data(), kImages.size(), 7);
+  ASSERT_GT(planner.size(), 1);
+  CollageSnippet first{};
+  planner.region(0, 0, first);
+  EXPECT_EQ(planner.repeatPermille(0, first), 0);  // nothing accepted yet
+  planner.accept(0, first, 128);
+  // The same window again for another snippet of the same image repeats it fully.
+  for (int i = 1; i < planner.size(); ++i) {
+    CollageSnippet same = planner.at(i);
+    same.srcX = first.srcX;
+    same.srcY = first.srcY;
+    same.step = first.step;
+    same.width = first.width;
+    same.height = first.height;
+    if (same.image == first.image) {
+      EXPECT_GE(planner.repeatPermille(i, same), 990);
+    } else {
+      EXPECT_EQ(planner.repeatPermille(i, same), 0);
     }
   }
 }

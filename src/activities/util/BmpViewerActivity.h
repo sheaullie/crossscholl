@@ -71,7 +71,8 @@ class BmpViewerActivity final : public Activity {
   void startCollage(bool blank);
   void stepCollage();
   bool drawSnippet(int index);
-  uint8_t sampleRegion(const Bitmap& bitmap, const CollageSnippet& region, uint16_t* histogram, int& spread) const;
+  uint8_t sampleRegion(const Bitmap& bitmap, const CollageSnippet& region, uint16_t* histogram, int& spread,
+                       int& detail) const;
   void handleCollageInput();
 
   std::string filePath;

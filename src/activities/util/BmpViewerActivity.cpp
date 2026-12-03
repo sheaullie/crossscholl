@@ -926,30 +926,41 @@ void BmpViewerActivity::stepCollage() {
 }
 
 uint8_t BmpViewerActivity::sampleRegion(const Bitmap& bitmap, const CollageSnippet& region, uint16_t* histogram,
-                                        int& spread) const {
+                                        int& spread, int& detail) const {
   // A coarse grid of the region's pixels: enough for brightness and a threshold, cheap on SD reads.
+  // Detail is the mean step between neighbouring samples in a row: high for faces, leaves or a village,
+  // low for sky, a wall or a lawn, however much the region spans from dark to light.
   constexpr int SAMPLE_ROWS = 6;
   constexpr int SAMPLE_COLUMNS = 48;
   std::fill(histogram, histogram + 256, 0);
   uint32_t count = 0;
   uint32_t sum = 0;
   uint32_t sumSquares = 0;
+  uint32_t steps = 0;
+  uint32_t stepSum = 0;
   for (int r = 0; r < SAMPLE_ROWS; ++r) {
     const int ly = (region.height - 1) * (2 * r + 1) / (2 * SAMPLE_ROWS);
     const int row = std::min(bitmap.getHeight() - 1,
                              static_cast<int>((region.srcY + static_cast<int64_t>(ly) * region.step) >> 16));
     if (bitmap.readRowGray(row, artGray.get(), artRowBuffer.get()) != BmpReaderError::Ok) continue;
+    int previous = 0;
     for (int c = 0; c < SAMPLE_COLUMNS; ++c) {
       const int lx = (region.width - 1) * (2 * c + 1) / (2 * SAMPLE_COLUMNS);
       const int column = std::min(bitmap.getWidth() - 1,
                                   static_cast<int>((region.srcX + static_cast<int64_t>(lx) * region.step) >> 16));
       const uint8_t value = artGray[column];
+      if (c > 0) {
+        stepSum += static_cast<uint32_t>(std::abs(static_cast<int>(value) - previous));
+        ++steps;
+      }
+      previous = value;
       ++histogram[value];
       ++count;
       sum += value;
       sumSquares += static_cast<uint32_t>(value) * value;
     }
   }
+  detail = steps ? static_cast<int>(stepSum / steps) : 0;
   if (count == 0) {
     spread = 0;
     return 128;
@@ -971,41 +982,43 @@ bool BmpViewerActivity::drawSnippet(const int index) {
   const int imageWidth = bitmap.getWidth();
   const int imageHeight = bitmap.getHeight();
 
-  // Of a few candidate regions, take the one that evens out dark and light with the neighbours;
-  // without neighbours, the one with the most contrast.
+  // Of a few candidate regions around the thirds lines (see CollagePlanner::region), take the one with the most
+  // detail and contrast that evens out dark and light with the neighbours and repeats no part of the same image
+  // already on screen.
   uint16_t* histogram = artHistograms.get();
   uint16_t* bestHistogram = histogram + 256;
   const int target = planner.neighbourBrightness(index);
   CollageSnippet best = planner.at(index);
   int bestSpread = 0;
   uint8_t bestMean = 128;
-  const auto chooseRegion = [&](const bool framed) {
-    int bestScore = INT32_MAX;
-    for (int candidate = 0; candidate < CollagePlanner::REGION_CANDIDATES; ++candidate) {
-      CollageSnippet region{};
-      planner.region(index, candidate, region, framed);
-      int spread = 0;
-      const uint8_t mean = sampleRegion(bitmap, region, histogram, spread);
-      const int score = target < 0 ? -spread : std::abs((mean + target) / 2 - 128) * 2 - spread / 4;
-      if (score < bestScore) {
-        bestScore = score;
-        best = region;
-        bestSpread = spread;
-        bestMean = mean;
-        std::copy(histogram, histogram + 256, bestHistogram);
-      }
+  int bestScore = INT32_MAX;
+  for (int candidate = 0; candidate < CollagePlanner::REGION_CANDIDATES; ++candidate) {
+    CollageSnippet region{};
+    planner.region(index, candidate, region);
+    int spread = 0;
+    int detail = 0;
+    const uint8_t mean = sampleRegion(bitmap, region, histogram, spread, detail);
+    const int balance = target < 0 ? -spread / 4 : std::abs((mean + target) / 2 - 128);
+    const int score = balance - spread / 4 - detail + planner.repeatPermille(index, region) / 8;
+    if (score < bestScore) {
+      bestScore = score;
+      best = region;
+      bestSpread = spread;
+      bestMean = mean;
+      std::copy(histogram, histogram + 256, bestHistogram);
     }
-  };
+  }
 
-  // Dithered pieces show the parts of a picture where its subject usually is (see CollagePlanner::region).
   const uint8_t style = SLIDESHOW.style;
   bool contrast = style == SlideshowSettings::CONTRAST;
-  chooseRegion(/*framed=*/style == SlideshowSettings::DITHER);
   if (style == SlideshowSettings::AUTO) {
     // Auto: hard black/white only where the piece splits cleanly into dark and light.
     const GraySplit split = splitGrays(bestHistogram);
     contrast = split.strength >= 0.72f && bestSpread >= 28;
-    if (!contrast) chooseRegion(/*framed=*/true);
+    // Now and then a roll of the dice instead, for variety: about one piece in five, contrast or dither at even
+    // odds (contrast only where the piece has enough light and dark to hold a shape).
+    const uint32_t dice = collageHash(planner.at(index).seed ^ 0xA5C3E1F7u);
+    if (dice % 100 < 20) contrast = ((dice >> 8) & 1) && bestSpread >= 12;
   }
   int threshold = 127;
   if (contrast) {
