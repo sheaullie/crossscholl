@@ -48,6 +48,7 @@
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
+#include "components/SleepMoon.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "platform/UsbSerialJtagHandoff.h"
@@ -627,6 +628,9 @@ void enterDeepSleep(bool fromTimeout = false) {
     saveSleepFrameBuffer();
   }
 
+  // The leaving activity may paint the moon itself (a grayscale picture keeps its gray levels that way).
+  sleepmoon::wanted = pictureShow || isQuickResumeSleep;
+  sleepmoon::drawn = false;
   activityManager.goToSleep(fromTimeout);
 
   if (pictureShow) {

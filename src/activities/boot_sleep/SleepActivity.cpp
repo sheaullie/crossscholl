@@ -28,6 +28,7 @@
 #include "CrossPointState.h"
 #include "SlideshowSettings.h"
 #include "activities/reader/ReaderUtils.h"
+#include "components/SleepMoon.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
@@ -688,8 +689,13 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 void SleepActivity::onEnter() {
   Activity::onEnter();
 
-  // A Picture show was switched off: its picture stays on screen like in a picture frame.
-  if (SLIDESHOW.resumeOnBoot) return;
+  // A Picture show was switched off: its picture stays on screen like in a picture frame, marked with the
+  // Quick Resume moon. The frame for the resumed show was saved before, without the moon. A grayscale picture
+  // has its moon painted by the viewer already (sleepmoon::drawn), in every gray pass.
+  if (SLIDESHOW.resumeOnBoot) {
+    if (!sleepmoon::drawn) renderLastScreenSleepScreen();
+    return;
+  }
 
   const bool renderQuickResume =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
@@ -700,6 +706,7 @@ void SleepActivity::onEnter() {
     // Quick Resume keeps the current frame as-is, so the driver's inversion
     // state stays too: a night-mode page sleeps in night polarity, and the
     // moon icon inverts with it at transfer like any other draw.
+    if (sleepmoon::drawn) return;  // the activity kept its grayscale frame and painted the moon into it
     return renderLastScreenSleepScreen();
   }
 
@@ -1123,16 +1130,9 @@ void SleepActivity::renderCoverSleepScreen() const {
 }
 
 void SleepActivity::renderLastScreenSleepScreen() const {
-  int top, right, bottom, left;
-  renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
-  // Clear the rounded bottom corner too: how far its arc cuts in at the icon's bottom row.
-  const int radius = BoardConfig::ACTIVE.bottomCornerRadius != 0 ? BoardConfig::ACTIVE.bottomCornerRadius
-                                                                 : BoardConfig::ACTIVE.cornerRadius;
-  const int d = std::max(0, radius - bottom);
-  const int intrusion =
-      radius > 0 ? static_cast<int>(std::ceil(radius - std::sqrt(static_cast<float>(radius * radius - d * d)))) : 0;
-  renderer.drawImage(MoonIcon, std::max(left, intrusion), renderer.getScreenHeight() - bottom - MOONICON_HEIGHT,
-                     MOONICON_WIDTH, MOONICON_HEIGHT);
+  int x, y;
+  sleepmoon::origin(renderer, x, y);
+  renderer.drawImage(MoonIcon, x, y, MOONICON_WIDTH, MOONICON_HEIGHT);
   // Only the moon differs from the displayed frame, so a differential FAST
   // update adds it without the flashing clean pass (which sweeps the panel
   // through the inverse — a full white flash on a night-mode page).

@@ -28,6 +28,7 @@
 #include "CrossPointState.h"
 #include "SlideshowSettings.h"
 #include "activities/util/ConfirmationActivity.h"
+#include "components/SleepMoon.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
@@ -206,7 +207,12 @@ void BmpViewerActivity::onEnter() {
     slideshowIntervalMs = SLIDESHOW.intervalMs();
     if (SLIDESHOW.mode == SlideshowSettings::ART && enableArtMode()) {
       if (resumed) {
-        // The last collage is still on the glass and back in the framebuffer: wait for the next change.
+        // The last collage is back in the framebuffer, without the sleep moon: show it once to clear the moon
+        // (HALF: after the power-off the panel has no reliable baseline for a differential update).
+        {
+          RenderLock lock;
+          renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        }
         collageState = CollageState::Shown;
         imageShown = true;
         lastImageShownMs = millis();
@@ -215,11 +221,7 @@ void BmpViewerActivity::onEnter() {
       }
       return;
     }
-    if (resumed) {
-      imageShown = true;
-      lastImageShownMs = millis();
-      return;
-    }
+    // Resumed plain show: draw the picture again; that brings back its gray levels and clears the moon.
   }
   showImage();
 }
@@ -348,7 +350,10 @@ void BmpViewerActivity::drawImage() {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
   Rect popupRect{};
-  if (showImageHints()) {
+  grayImageDrawn = false;
+  // No loading popup when the picture is drawn once more for the sleep moon.
+  const bool loadingPopup = showImageHints() && !paintSleepMoon;
+  if (loadingPopup) {
     popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
     GUI.fillPopupProgress(renderer, popupRect, 20);  // Initial 20% progress
   }
@@ -402,7 +407,7 @@ void BmpViewerActivity::drawImage() {
       const auto labels =
           mappedInput.mapLabels(tr(STR_BACK), menuLabel(), (hasPrevious ? "<" : ""), (hasNext ? ">" : ""));
 
-      if (showImageHints()) GUI.fillPopupProgress(renderer, popupRect, 50);
+      if (loadingPopup) GUI.fillPopupProgress(renderer, popupRect, 50);
 
       renderer.clearScreen();
       if (!renderer.drawBitmap(bitmap, x, y, pageWidth, pageHeight, 0, 0)) {
@@ -414,8 +419,10 @@ void BmpViewerActivity::drawImage() {
 
       // Draw UI hints on the base layer
       if (showImageHints()) GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+      grayImageDrawn = bitmap.hasGreyscale();
       if (bitmap.hasGreyscale()) {
         const bool absolute = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported();
+        if (paintSleepMoon) sleepmoon::draw(renderer, GfxRenderer::BW, absolute);
         if (absolute && !renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute)) return;
         if (!absolute) renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
         bool planesReady = true;
@@ -432,6 +439,7 @@ void BmpViewerActivity::drawImage() {
             break;
           }
           if (showImageHints()) GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+          if (paintSleepMoon) sleepmoon::draw(renderer, mode, absolute);
           if (mode == GfxRenderer::GRAYSCALE_LSB) {
             renderer.copyGrayscaleLsbBuffers();
           } else {
@@ -450,6 +458,7 @@ void BmpViewerActivity::drawImage() {
           planesReady = false;
         }
         if (showImageHints()) GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+        if (paintSleepMoon) sleepmoon::draw(renderer, GfxRenderer::BW, absolute);
         renderer.cleanupGrayscaleWithFrameBuffer();
         if (!planesReady) renderer.displayBuffer(HalDisplay::HALF_REFRESH);
       } else {
@@ -479,7 +488,16 @@ void BmpViewerActivity::drawImage() {
 void BmpViewerActivity::onExit() {
   Activity::onExit();
   rememberSlideshow();
-  const bool keepPicture = sleepPending && isPictureShow();
+  // Sleeping with a frame kept on screen (Picture show or Quick Resume): a grayscale picture is drawn once more
+  // with the moon in every pass, so it keeps its gray levels; SleepActivity then leaves the frame alone.
+  const bool keepPicture = sleepPending && (isPictureShow() || sleepmoon::wanted);
+  if (keepPicture && sleepmoon::wanted && !artMode && imageShown && grayImageDrawn) {
+    // onExit already runs under the render lock (ActivityManager::exitActivity).
+    paintSleepMoon = true;
+    drawImage();
+    paintSleepMoon = false;
+    sleepmoon::drawn = grayImageDrawn;
+  }
   imageShown = false;
   slideshowIntervalMs = 0;
   menuPopup.dismiss();
@@ -1153,12 +1171,14 @@ void BmpViewerActivity::loop() {
   }
 
   const auto swipe = mappedInput.wasSwipe();
+  // A Picture show loops: after the last picture comes the first again, also when paging by hand.
+  const bool loopFolder = isPictureShow();
   if (swipe == MappedInputManager::SwipeDir::Left) {
-    openSibling(1, false);
+    openSibling(1, loopFolder);
     return;
   }
   if (swipe == MappedInputManager::SwipeDir::Right) {
-    openSibling(-1, false);
+    openSibling(-1, loopFolder);
     return;
   }
 
@@ -1172,13 +1192,13 @@ void BmpViewerActivity::loop() {
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Left) ||
       mappedInput.wasReleased(MappedInputManager::Button::Up)) {
-    openSibling(-1, false);
+    openSibling(-1, loopFolder);
     return;
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Right) ||
       mappedInput.wasReleased(MappedInputManager::Button::Down)) {
-    openSibling(1, false);
+    openSibling(1, loopFolder);
     return;
   }
 }
