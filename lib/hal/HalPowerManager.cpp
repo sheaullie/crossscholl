@@ -7,6 +7,7 @@
 #include <esp_sleep.h>
 #include <soc/soc_caps.h>
 
+#include <algorithm>
 #include <cassert>
 
 #include "HalGPIO.h"
@@ -15,9 +16,7 @@
 #include <HalFrontlight.h>
 #endif
 
-#if FREEINK_DEVICE_PICCO
 #include <driver/gpio.h>
-#endif
 
 #if FREEINK_DEVICE_PAPERMONO
 #include <M5Pm1.h>
@@ -161,6 +160,40 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton)
   // Waits for the power button to be physically released (so holding it doesn't
   // immediately wake the device again), then arms the wake source and sleeps.
   freeink::PowerManager::deepSleepUntilPowerButton();
+}
+
+void HalPowerManager::lightSleep(const uint32_t ms) const {
+  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(ms) * 1000ULL);
+  const int8_t pin = BoardConfig::ACTIVE.input.power;
+  const auto powerPin = static_cast<gpio_num_t>(pin);
+  if (pin >= 0) {
+    gpio_wakeup_enable(powerPin,
+                       BoardConfig::ACTIVE.input.powerActiveHigh ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
+    esp_sleep_enable_gpio_wakeup();
+  }
+  // Light sleep switches every pad to its sleep configuration (input, undriven). A power latch would float and
+  // cut the supply (GPIO13 is the battery switch on the Xteink C3 boards), so keep the latches driven and held.
+  gpio_num_t latches[3];
+  int latchCount = 0;
+  const int8_t xteinkSwitch =
+      gpio.isXteinkDevice() ? static_cast<int8_t>(XTEINK_C3_GPIO13) : BoardConfig::PIN_UNASSIGNED;
+  for (const int8_t latch : {BoardConfig::ACTIVE.power.latch0, BoardConfig::ACTIVE.power.latch1, xteinkSwitch}) {
+    if (latch < 0 || std::find(latches, latches + latchCount, static_cast<gpio_num_t>(latch)) != latches + latchCount) {
+      continue;
+    }
+    latches[latchCount] = static_cast<gpio_num_t>(latch);
+    gpio_sleep_sel_dis(latches[latchCount]);
+    gpio_hold_en(latches[latchCount]);
+    ++latchCount;
+  }
+  esp_light_sleep_start();
+  for (int i = 0; i < latchCount; ++i) gpio_hold_dis(latches[i]);
+  if (pin >= 0) {
+    gpio_wakeup_disable(powerPin);
+    // gpio_wakeup_disable() keeps the level type; a later pinMode() would turn it into a storming interrupt.
+    gpio_set_intr_type(powerPin, GPIO_INTR_DISABLE);
+  }
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
 }
 
 #if FREEINK_DEVICE_PICCO

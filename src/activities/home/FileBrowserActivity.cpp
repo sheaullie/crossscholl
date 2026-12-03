@@ -26,6 +26,11 @@
 namespace fui = freeink::ui;
 
 namespace {
+// First row of the folder picker; "." never appears as a listed entry.
+constexpr char PICK_THIS_FOLDER[] = ".";
+}  // namespace
+
+namespace {
 constexpr unsigned long GO_HOME_MS = 1000;
 constexpr size_t NAME_BUFFER_SIZE = 500;
 
@@ -124,6 +129,8 @@ void FileBrowserActivity::loadFiles() {
 
     if (isDirectory) {
       files.emplace_back(std::string(fileNameBuffer.get()) + "/");
+    } else if (mode == Mode::PickFolder) {
+      continue;
     } else {
       std::string_view filename{fileNameBuffer.get()};
       if (mode == Mode::PickFirmware) {
@@ -139,6 +146,7 @@ void FileBrowserActivity::loadFiles() {
   }
   root.close();
   FsHelpers::sortFileList(files);
+  if (mode == Mode::PickFolder) files.insert(files.begin(), PICK_THIS_FOLDER);
 }
 
 // fui::ListProps::rowProvider — formats row `index` from files[index] into the
@@ -153,6 +161,12 @@ void FileBrowserActivity::provideRow(void* ctx, const uint16_t index, fui::ListI
   auto* self = static_cast<FileBrowserActivity*>(ctx);
   if (index >= self->files.size()) return;
   const std::string& entry = self->files[index];
+  if (self->mode == Mode::PickFolder && entry == PICK_THIS_FOLDER) {
+    item.label = tr(STR_PICK_THIS_FOLDER);
+    item.icon = listIconFor(UIIcon::Image);
+    item.actionValue = static_cast<int16_t>(index);
+    return;
+  }
   formatFileName(entry, self->rowNameBuf, sizeof(self->rowNameBuf));
   item.label = self->rowNameBuf;
   // With extensions hidden the row has no value column, so the name gets the full width. A name that is only an
@@ -348,6 +362,15 @@ void FileBrowserActivity::activateSelected() {
 
   const std::string& entry = files[nav.selected];
   bool isDirectory = (entry.back() == '/');
+
+  // Folder picker: the first row returns the folder on screen.
+  if (mode == Mode::PickFolder && entry == PICK_THIS_FOLDER) {
+    ActivityResult res{FilePathResult{basepath}};
+    res.isCancelled = false;
+    setResult(std::move(res));
+    finish();
+    return;
+  }
 
   // Firmware picker: select file -> return path; navigate into directories normally.
   if (mode == Mode::PickFirmware && !isDirectory) {
@@ -584,8 +607,8 @@ bool FileBrowserActivity::handleButtons() {
         }
 
         requestUpdate();
-      } else if (mode == Mode::PickFirmware) {
-        // Firmware picker at root: cancel back to caller instead of going home.
+      } else if (mode != Mode::Books) {
+        // Pickers at root: cancel back to caller instead of going home.
         ActivityResult res;
         res.isCancelled = true;
         setResult(std::move(res));
@@ -696,10 +719,10 @@ void FileBrowserActivity::drawChrome() {
 }
 
 void FileBrowserActivity::drawFooter() {
-  const char* backLabel = (basepath == "/") ? (mode == Mode::PickFirmware ? tr(STR_BACK) : tr(STR_HOME)) : tr(STR_BACK);
+  const char* backLabel = (basepath == "/") ? (mode != Mode::Books ? tr(STR_BACK) : tr(STR_HOME)) : tr(STR_BACK);
   // In PickFirmware mode, Confirm on a .bin returns the path to the caller (not "open"); show
   // STR_SELECT instead. Directories in the same picker still descend, so keep STR_OPEN there.
-  const bool selectingFirmwareFile = mode == Mode::PickFirmware && !files.empty() && nav.selected >= 0 &&
+  const bool selectingFirmwareFile = mode != Mode::Books && !files.empty() && nav.selected >= 0 &&
                                      nav.selected < listCount() && files[nav.selected].back() != '/';
   const char* confirmLabel = files.empty() ? "" : (selectingFirmwareFile ? tr(STR_SELECT) : tr(STR_OPEN));
   const auto labels = mappedInput.mapLabels(backLabel, confirmLabel, files.empty() ? "" : tr(STR_DIR_UP),

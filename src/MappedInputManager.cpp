@@ -86,6 +86,9 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
         case CrossPointSettings::PWR_FRONTLIGHT:
           homeAction = HomeButtonAction::ToggleFrontlight;
           break;
+        case CrossPointSettings::PWR_PREVIOUS_BOOK:
+          homeAction = HomeButtonAction::PreviousBook;
+          break;
       }
     }
   } else {

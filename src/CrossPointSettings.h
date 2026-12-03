@@ -180,6 +180,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     PWR_SYNC = 8,
     PWR_READER_MENU = 9,
     PWR_FRONTLIGHT = 10,
+    PWR_PREVIOUS_BOOK = 11,  // switch to the most recent other book
     SHORT_PWRBTN_COUNT
   };
 

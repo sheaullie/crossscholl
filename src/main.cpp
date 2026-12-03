@@ -4,6 +4,7 @@
 #include <Epub.h>
 #include <FontCacheManager.h>
 #include <FontDecompressor.h>
+#include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
@@ -42,6 +43,7 @@
 #include "OpdsTokenStore.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "SlideshowSettings.h"
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
@@ -565,6 +567,27 @@ static bool holdSleepWhileUsbPowered() {
 }
 #endif
 
+// Older builds kept the last slideshow in state.json; carry it over to the Picture show settings once.
+static void migrateLegacySlideshow() {
+  if (APP_STATE.legacySlideshowPath.empty()) return;
+  if (SLIDESHOW.folder.empty()) {
+    SLIDESHOW.folder = FsHelpers::extractFolderPath(APP_STATE.legacySlideshowPath);
+    SLIDESHOW.lastImage = APP_STATE.legacySlideshowPath;
+    const uint8_t art = APP_STATE.legacySlideshowArt;
+    SLIDESHOW.mode = (art & 1) ? SlideshowSettings::ART : SlideshowSettings::PLAIN;
+    SLIDESHOW.style = static_cast<uint8_t>((art >> 1) & 3);
+    SLIDESHOW.blankPage = (art & 8) != 0;
+    SLIDESHOW.sanitize();
+    SLIDESHOW.saveToFile();
+  }
+  APP_STATE.legacySlideshowPath.clear();
+  APP_STATE.legacySlideshowArt = 0;
+  APP_STATE.saveToFile();
+}
+
+// Set when a Picture show is switched off because the battery runs low.
+static bool lowBatteryShutdown = false;
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
@@ -595,9 +618,30 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   APP_STATE.saveToFile();
 
+  // Switched off during a Picture show: the picture stays on the glass (SleepActivity draws nothing), its frame
+  // is kept for the next start, and that start goes straight back into the show.
+  const bool pictureShow = activityManager.isPictureShow();
+  if (pictureShow) {
+    SLIDESHOW.resumeOnBoot = true;
+    SLIDESHOW.saveToFile();
+    saveSleepFrameBuffer();
+  }
+
   activityManager.goToSleep(fromTimeout);
 
-  if (isQuickResumeSleep) {
+  if (pictureShow) {
+    // Frame already saved above (without the note below, so the resumed show starts from the clean picture).
+    if (lowBatteryShutdown) {
+      RenderLock lock;
+      const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+      const int bandHeight = lineHeight * 2;
+      const int bandTop = renderer.getScreenHeight() - bandHeight;
+      renderer.fillRect(0, bandTop, renderer.getScreenWidth(), bandHeight, false);
+      renderer.drawCenteredText(UI_10_FONT_ID, bandTop + (bandHeight - lineHeight) / 2,
+                                tr(STR_PICTURE_SHOW_BATTERY_LOW));
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    }
+  } else if (isQuickResumeSleep) {
     saveSleepFrameBuffer();
   } else if (Storage.exists(SLEEP_FRAME_FILE)) {
     // A stale Quick Resume frame must not replace the selected sleep screen during wake.
@@ -781,6 +825,8 @@ void setup() {
   RECENT_BOOKS.loadFromFile();
   I18N.setLanguage(static_cast<Language>(SETTINGS.language));
   KOREADER_STORE.loadFromFile();
+  SLIDESHOW.loadFromFile();
+  migrateLegacySlideshow();
   OPDS_STORE.loadFromFile();
   OPDS_TOKENS.loadFromFile();
   LCP_PASSPHRASES.loadFromFile();
@@ -879,6 +925,7 @@ void setup() {
                                                    : BootResume::Splash;
   bool allowFastInitialReaderRefresh = false;
   bool needsWakeRefresh = false;
+  bool frameRestored = false;
 
   setupDisplayAndFonts(resume != BootResume::Splash);
 
@@ -894,6 +941,7 @@ void setup() {
       APP_STATE.showBootScreen = true;
       APP_STATE.saveToFile();
       if (Storage.exists(SLEEP_FRAME_FILE) && loadSleepFrameBuffer()) {
+        frameRestored = true;
         if (gpio.deviceIsX3()) {
           // begin() clears the X3 controller RAM, so restore the saved frame as
           // the baseline for the first reader paint without refreshing the panel.
@@ -913,6 +961,13 @@ void setup() {
 
   // Output polarity is resolved per render by ActivityManager (night mode
   // inverts only the reading surfaces), so nothing to restore here.
+
+  // One-shot: cleared before the show starts, so a show that fails to start cannot trap the device in a boot loop.
+  const bool resumePictureShow = SLIDESHOW.resumeOnBoot;
+  if (resumePictureShow) {
+    SLIDESHOW.resumeOnBoot = false;
+    SLIDESHOW.saveToFile();
+  }
 
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
@@ -936,6 +991,9 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
+  } else if (resumePictureShow && !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+    // Switched off during a Picture show: continue it, over its restored last frame when there is one.
+    activityManager.goToSlideshow(frameRestored);
   } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
              mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
@@ -1067,7 +1125,9 @@ void loop() {
 
   static bool screenshotButtonsReleased = true;
   static bool screenshotComboActive = false;
-  if (gpio.isPressed(HalGPIO::BTN_POWER) && gpio.isPressed(HalGPIO::BTN_DOWN)) {
+  // Power + either side button, pressed in any order.
+  const bool screenshotSideKey = gpio.isPressed(HalGPIO::BTN_UP) || gpio.isPressed(HalGPIO::BTN_DOWN);
+  if (gpio.isPressed(HalGPIO::BTN_POWER) && screenshotSideKey) {
     mappedInputManager.resetPowerButtonInput();
     screenshotComboActive = true;
     if (screenshotButtonsReleased) {
@@ -1081,13 +1141,10 @@ void loop() {
     return;
   }
   if (screenshotComboActive) {
+    // Until every button of the combo is up, nothing reaches the activity: releasing the side button last must
+    // not turn a page, releasing Power last must not switch off.
     mappedInputManager.resetPowerButtonInput();
-    if (gpio.isPressed(HalGPIO::BTN_POWER)) return;
-    if (gpio.wasReleased(HalGPIO::BTN_POWER)) {
-      screenshotButtonsReleased = true;
-      screenshotComboActive = false;
-      return;
-    }
+    if (gpio.isPressed(HalGPIO::BTN_POWER) || screenshotSideKey || gpio.wasAnyReleased()) return;
     screenshotButtonsReleased = true;
     screenshotComboActive = false;
   }
@@ -1107,6 +1164,21 @@ void loop() {
   const bool powerDoubleClickEnabled =
       CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE;
 
+  // Deep-discharge guard: a Picture show runs unattended for days, so on battery it switches the device off
+  // (picture kept, show resumes after charging) once the battery is nearly empty.
+  static unsigned long lastBatteryCheckMs = 0;
+  constexpr uint16_t PICTURE_SHOW_MIN_BATTERY = 10;  // percent
+  if (millis() - lastBatteryCheckMs >= 60000 && activityManager.isPictureShow() && !gpio.isUsbConnected()) {
+    lastBatteryCheckMs = millis();
+    uint16_t battery = 0;
+    if (powerManager.readBatteryPercentage(battery) && battery <= PICTURE_SHOW_MIN_BATTERY) {
+      LOG_INF("SLP", "Picture show: battery %u%%, switching off", battery);
+      lowBatteryShutdown = true;
+      enterDeepSleep();
+      return;
+    }
+  }
+
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
   if (sleepTimeoutMs > 0 && millis() - lastActivityTime >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
@@ -1124,7 +1196,7 @@ void loop() {
 
   if (!awaitingClickWindow && millis() >= allowSleepAt && mappedInputManager.powerSleepRequested()) {
     // If the screenshot combination is potentially being pressed, don't sleep
-    if (gpio.isPressed(HalGPIO::BTN_DOWN)) {
+    if (screenshotSideKey) {
       return;
     }
     LOG_DBG("MAIN", "Power button held %lums, sleeping", gpio.getPowerButtonHeldTime());
@@ -1159,6 +1231,20 @@ void loop() {
     if (!activityManager.handleForcedRefresh()) {
       RenderLock lock;
       renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    }
+  }
+
+  // Switch between the two most recent books: open the newest recent book that is not the one being read.
+  // Only from the reader or Home, never out of a transfer, a menu or the Picture show.
+  if (mappedInputManager.homeButtonAction() == HomeButtonAction::PreviousBook &&
+      (activityManager.isForegroundReader() || activityManager.isForegroundHomeShown())) {
+    const std::string current = activityManager.isForegroundReader() ? APP_STATE.openEpubPath : std::string();
+    for (const auto& book : RECENT_BOOKS.getBooks()) {
+      if (book.path != current && Storage.exists(book.path.c_str())) {
+        LOG_INF("MAIN", "Switching to previous book %s", book.path.c_str());
+        activityManager.goToReader(book.path);
+        return;
+      }
     }
   }
 

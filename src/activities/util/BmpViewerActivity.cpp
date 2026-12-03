@@ -1,6 +1,7 @@
 #include "BmpViewerActivity.h"
 
 #include <Bitmap.h>
+#include <BlePageTurner.h>
 #include <Epub/converters/DirectPixelWriter.h>
 #include <Epub/converters/DitherUtils.h>
 #include <Epub/converters/JpegToFramebufferConverter.h>
@@ -9,6 +10,8 @@
 #include <GfxRenderer.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
+#include <HalGPIO.h>
+#include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Memory.h>
@@ -23,6 +26,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "SlideshowSettings.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -37,15 +41,8 @@ constexpr char TRANSPARENT_SLEEP_ROOT_PNG[] = "/sleep-overlay.png";
 constexpr size_t COPY_BUFFER_SIZE = 2048;
 constexpr uint8_t GRAYSCALE_PALETTE[] = {0, 0, 0, 0, 85, 85, 85, 0, 170, 170, 170, 0, 255, 255, 255, 0};
 
-struct SlideshowInterval {
-  uint32_t ms;
-  const char* label;  // nullptr: the translated "Off"
-};
-constexpr SlideshowInterval SLIDESHOW_INTERVALS[] = {
-    {0, nullptr},      {10000, "10 s"},    {30000, "30 s"},  {60000, "1 min"},
-    {300000, "5 min"}, {900000, "15 min"}, {3600000, "1 h"},
-};
-constexpr int SLIDESHOW_INTERVAL_COUNT = static_cast<int>(std::size(SLIDESHOW_INTERVALS));
+// Menu rows for the interval: Off, then SlideshowSettings::INTERVAL_SECONDS.
+constexpr int SLIDESHOW_INTERVAL_COUNT = SlideshowSettings::INTERVAL_COUNT + 1;
 
 // Art mode bounds: the row buffers stay at most 8 KiB + 2 KiB, the name list at a few KiB.
 constexpr int ART_MAX_WIDTH = 2048;
@@ -78,8 +75,8 @@ bool overlaySleepMode() {
 }  // namespace
 
 BmpViewerActivity::BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path,
-                                     const bool resume)
-    : Activity("BmpViewer", renderer, mappedInput), filePath(std::move(path)), resumeSlideshow(resume) {}
+                                     const Launch how)
+    : Activity("BmpViewer", renderer, mappedInput), filePath(std::move(path)), launch(how) {}
 
 void BmpViewerActivity::loadSiblingImages() {
   siblingImages.clear();
@@ -198,21 +195,103 @@ bool BmpViewerActivity::renderImage() {
 
 void BmpViewerActivity::onEnter() {
   Activity::onEnter();
+  lastInputMs = millis();
 
   if (siblingImages.empty() && !filePath.empty()) {
     loadSiblingImages();
   }
-  if (resumeSlideshow) {
-    resumeSlideshow = false;
-    slideshowIntervalMs = APP_STATE.slideshowIntervalMs;
-    artStyle = static_cast<ArtStyle>(std::min(2, (APP_STATE.slideshowArt >> 1) & 3));
-    artBlankPage = (APP_STATE.slideshowArt & 8) != 0;
-    if ((APP_STATE.slideshowArt & 1) && enableArtMode()) {
-      startCollage(true);
+  if (launch != Launch::Single) {
+    const bool resumed = launch == Launch::Resumed;
+    launch = Launch::Single;
+    slideshowIntervalMs = SLIDESHOW.intervalMs();
+    if (SLIDESHOW.mode == SlideshowSettings::ART && enableArtMode()) {
+      if (resumed) {
+        // The last collage is still on the glass and back in the framebuffer: wait for the next change.
+        collageState = CollageState::Shown;
+        imageShown = true;
+        lastImageShownMs = millis();
+      } else {
+        startCollage(true);
+      }
+      return;
+    }
+    if (resumed) {
+      imageShown = true;
+      lastImageShownMs = millis();
       return;
     }
   }
   showImage();
+}
+
+bool BmpViewerActivity::mayNap() const {
+  // Long intervals only, once the picture or collage is complete, nothing is open, no USB power (it keeps the
+  // serial link), and 30 s after the last button.
+  constexpr unsigned long QUIET_MS = 30000;
+  const uint32_t powerSaveFrom =
+      SlideshowSettings::INTERVAL_SECONDS[SlideshowSettings::POWER_SAVE_FROM_INTERVAL] * 1000u;
+  return isPictureShow() && slideshowIntervalMs >= powerSaveFrom && imageShown && !menuPopup.isActive() &&
+         collageState != CollageState::Building && !gpio.isUsbConnected() && millis() - lastInputMs >= QUIET_MS &&
+         millis() - lastImageShownMs < slideshowIntervalMs;  // a due change runs first
+}
+
+void BmpViewerActivity::nap() {
+  if (!powerSaving) {
+    // acceptsRemoteInput() turns false, so the page turner's radio is not started again while saving power.
+    powerSaving = true;
+    if (!bleturner::stopNow(2000)) LOG_ERR("BMP", "Bluetooth did not stop before power saving");
+  }
+  {
+    // The panel keeps the picture without power; the next paint wakes the controller.
+    RenderLock lock(RenderLock::Mode::Try);
+    if (lock.ownsLock()) display.controllerIdle();
+  }
+  // Short slices, so a press on the ADC button ladder (not a wake source) is seen between them. The power
+  // button wakes at once.
+  constexpr uint32_t SLICE_MS = 80;
+  // Back to the main loop once a minute, so its battery guard runs during long intervals too.
+  constexpr unsigned long MAX_NAP_MS = 60000;
+  const unsigned long napStart = millis();
+  while (millis() - napStart < MAX_NAP_MS) {
+    const unsigned long elapsed = millis() - lastImageShownMs;
+    if (elapsed >= slideshowIntervalMs) return;  // time for the next change, still saving power
+    if (gpio.rawInputActive()) {
+      wakeUp();
+      return;
+    }
+    powerManager.lightSleep(std::min<uint32_t>(SLICE_MS, slideshowIntervalMs - static_cast<uint32_t>(elapsed)));
+    delay(1);  // let the idle task run between slices
+  }
+}
+
+void BmpViewerActivity::wakeUp() {
+  powerSaving = false;
+  lastInputMs = millis();
+  swallowUntilRelease = true;
+  // The press only wakes the show: it must not switch the device off or turn a page.
+  mappedInput.consumePowerGesture();
+}
+
+CollageParams BmpViewerActivity::collageParams() const {
+  CollageParams params;
+  params.minImages = SLIDESHOW.minImages;
+  params.maxImages = SLIDESHOW.maxImages;
+  params.heroes = SLIDESHOW.heroes;
+  params.pieces = SLIDESHOW.pieces;
+  params.coverPercent = SLIDESHOW.coverPercent;
+  params.belowPercent = SLIDESHOW.belowPercent;
+  params.protectPercent = SLIDESHOW.protectPercent;
+  params.maxZoomPercent = SLIDESHOW.maxZoomPercent;
+  return params;
+}
+
+void BmpViewerActivity::leave() {
+  // A running Picture show returns to its menu; a single picture to the folder it came from.
+  if (isPictureShow()) {
+    activityManager.goToSlideshowMenu();
+  } else {
+    activityManager.goToFileBrowser(filePath);
+  }
 }
 
 ScreenshotInfo BmpViewerActivity::getScreenshotInfo() const {
@@ -244,18 +323,15 @@ void BmpViewerActivity::onScreenshotSaved(const char* path) {
 }
 
 void BmpViewerActivity::rememberSlideshow() const {
-  // Only a running slideshow or art mode is worth coming back to from Home.
-  if (slideshowIntervalMs == 0 && !artMode) return;
-  const uint8_t art =
-      static_cast<uint8_t>((artMode ? 1 : 0) | (static_cast<int>(artStyle) << 1) | (artBlankPage ? 8 : 0));
-  if (APP_STATE.slideshowPath == filePath && APP_STATE.slideshowIntervalMs == slideshowIntervalMs &&
-      APP_STATE.slideshowArt == art) {
-    return;
-  }
-  APP_STATE.slideshowPath = filePath;
-  APP_STATE.slideshowIntervalMs = slideshowIntervalMs;
-  APP_STATE.slideshowArt = art;
-  if (!APP_STATE.saveToFile()) LOG_ERR("BMP", "Failed to save the slideshow state");
+  // A running show becomes the Picture show: its folder, the picture it got to and its mode.
+  if (!isPictureShow()) return;
+  std::string folder = FsHelpers::extractFolderPath(filePath);
+  const uint8_t mode = artMode ? SlideshowSettings::ART : SlideshowSettings::PLAIN;
+  if (SLIDESHOW.folder == folder && SLIDESHOW.lastImage == filePath && SLIDESHOW.mode == mode) return;
+  SLIDESHOW.folder = std::move(folder);
+  SLIDESHOW.lastImage = filePath;
+  SLIDESHOW.mode = mode;
+  if (!SLIDESHOW.saveToFile()) LOG_ERR("BMP", "Failed to save the Picture show state");
 }
 
 void BmpViewerActivity::showImage() {
@@ -403,12 +479,14 @@ void BmpViewerActivity::drawImage() {
 void BmpViewerActivity::onExit() {
   Activity::onExit();
   rememberSlideshow();
+  const bool keepPicture = sleepPending && isPictureShow();
   imageShown = false;
   slideshowIntervalMs = 0;
   menuPopup.dismiss();
   disableArtMode();
   if (collagePageStored) renderer.discardStoredBwBuffer();
   collagePageStored = false;
+  if (keepPicture) return;
   renderer.clearScreen();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
@@ -594,21 +672,22 @@ void BmpViewerActivity::showMenu(const int selected) {
   };
 
   if (siblingImages.size() > 1 || artMode) {
-    for (int i = 0; i < SLIDESHOW_INTERVAL_COUNT; ++i) {
-      if (SLIDESHOW_INTERVALS[i].ms == slideshowIntervalMs) current = static_cast<int>(options.size());
-      add(SLIDESHOW_INTERVALS[i].label ? SLIDESHOW_INTERVALS[i].label : tr(STR_STATE_OFF), MenuItem::Interval, i);
+    add(tr(STR_STATE_OFF), MenuItem::Interval, 0);
+    for (int i = 0; i < SlideshowSettings::INTERVAL_COUNT; ++i) {
+      if (slideshowIntervalMs != 0 && SLIDESHOW.interval == i) current = static_cast<int>(options.size());
+      add(SlideshowSettings::INTERVAL_LABELS[i], MenuItem::Interval, i + 1);
     }
   }
   if (folderHasBmp()) {
     add(labelled(tr(STR_ART_MODE), artMode ? tr(STR_STATE_ON) : tr(STR_STATE_OFF)), MenuItem::ArtMode, 0);
   }
   if (artMode) {
-    const char* style = artStyle == ArtStyle::Dither     ? tr(STR_ART_DITHER)
-                        : artStyle == ArtStyle::Contrast ? tr(STR_FILTER_CONTRAST)
-                                                         : tr(STR_ART_AUTO);
+    const char* style = SLIDESHOW.style == SlideshowSettings::DITHER     ? tr(STR_ART_DITHER)
+                        : SLIDESHOW.style == SlideshowSettings::CONTRAST ? tr(STR_FILTER_CONTRAST)
+                                                                         : tr(STR_ART_AUTO);
     add(labelled(tr(STR_STYLE), style), MenuItem::ArtStyle, 0);
-    add(labelled(tr(STR_ART_BACKGROUND), artBlankPage ? tr(STR_ART_BLANK) : tr(STR_ART_LAYER)), MenuItem::ArtBackground,
-        0);
+    add(labelled(tr(STR_ART_BACKGROUND), SLIDESHOW.blankPage ? tr(STR_ART_BLANK) : tr(STR_ART_LAYER)),
+        MenuItem::ArtBackground, 0);
   } else if (canSetSleepCover()) {
     add(tr(STR_SET_SLEEP_COVER), MenuItem::SleepCover, 0);
   }
@@ -620,7 +699,13 @@ void BmpViewerActivity::showMenu(const int selected) {
     const MenuEntry entry = entries[index];
     switch (entry.item) {
       case MenuItem::Interval:
-        slideshowIntervalMs = SLIDESHOW_INTERVALS[entry.value].ms;
+        if (entry.value == 0) {
+          slideshowIntervalMs = 0;
+        } else {
+          SLIDESHOW.interval = static_cast<uint8_t>(entry.value - 1);
+          slideshowIntervalMs = SLIDESHOW.intervalMs();
+          SLIDESHOW.saveToFile();
+        }
         return;
       case MenuItem::ArtMode:
         if (artMode) {
@@ -630,10 +715,12 @@ void BmpViewerActivity::showMenu(const int selected) {
         }
         break;
       case MenuItem::ArtStyle:
-        artStyle = static_cast<ArtStyle>((static_cast<int>(artStyle) + 1) % 3);
+        SLIDESHOW.style = static_cast<uint8_t>((SLIDESHOW.style + 1) % SlideshowSettings::STYLE_COUNT);
+        SLIDESHOW.saveToFile();
         break;
       case MenuItem::ArtBackground:
-        artBlankPage = !artBlankPage;
+        SLIDESHOW.blankPage = !SLIDESHOW.blankPage;
+        SLIDESHOW.saveToFile();
         break;
       case MenuItem::SleepCover:
         confirmSleepCover();
@@ -743,8 +830,9 @@ void BmpViewerActivity::disableArtMode() {
 
 void BmpViewerActivity::startCollage(const bool blank) {
   if (!artMode || artSizes.empty()) return;
-  planner.begin(renderer.getScreenWidth(), renderer.getScreenHeight(), artSizes.data(), artSizes.size(), esp_random());
-  collageBlank = blank || artBlankPage;
+  planner.begin(renderer.getScreenWidth(), renderer.getScreenHeight(), artSizes.data(), artSizes.size(), esp_random(),
+                collageParams());
+  collageBlank = blank || SLIDESHOW.blankPage;
   firstSnippet = true;
   collageIndex = 0;
   collageState = CollageState::Building;
@@ -892,9 +980,10 @@ bool BmpViewerActivity::drawSnippet(const int index) {
   };
 
   // Dithered pieces show the parts of a picture where its subject usually is (see CollagePlanner::region).
-  bool contrast = artStyle == ArtStyle::Contrast;
-  chooseRegion(/*framed=*/artStyle == ArtStyle::Dither);
-  if (artStyle == ArtStyle::Auto) {
+  const uint8_t style = SLIDESHOW.style;
+  bool contrast = style == SlideshowSettings::CONTRAST;
+  chooseRegion(/*framed=*/style == SlideshowSettings::DITHER);
+  if (style == SlideshowSettings::AUTO) {
     // Auto: hard black/white only where the piece splits cleanly into dark and light.
     const GraySplit split = splitGrays(bestHistogram);
     contrast = split.strength >= 0.72f && bestSpread >= 28;
@@ -926,7 +1015,7 @@ bool BmpViewerActivity::drawSnippet(const int index) {
     const int left = paperRow ? collageTear(s.seed, 0, ly) : 0;
     const int right = paperRow ? s.width - 1 - collageTear(s.seed, 1, ly) : -1;
     const int sy = ly - COLLAGE_SHADOW;
-    const bool shadowRow = sy >= 0 && sy < s.height;
+    const bool shadowRow = SLIDESHOW.shadow && sy >= 0 && sy < s.height;
     const int shadowLeft = shadowRow ? collageTear(s.seed, 0, sy) + COLLAGE_SHADOW : 0;
     const int shadowRight = shadowRow ? s.width - 1 - collageTear(s.seed, 1, sy) + COLLAGE_SHADOW : -1;
     const int from = std::min(paperRow ? left : INT32_MAX, shadowRow ? shadowLeft : INT32_MAX);
@@ -989,7 +1078,7 @@ bool BmpViewerActivity::drawSnippet(const int index) {
 
 void BmpViewerActivity::handleCollageInput() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    activityManager.goToFileBrowser(filePath);
+    leave();
     return;
   }
   int touchX = 0;
@@ -1024,6 +1113,23 @@ void BmpViewerActivity::loop() {
   // Keep CPU awake/polling so 1st click works
   Activity::loop();
 
+  if (swallowUntilRelease) {
+    // Ignore the waking press until every button is up again (its release frame included).
+    if (!gpio.rawInputActive()) swallowUntilRelease = false;
+    return;
+  }
+  if (gpio.wasAnyPressed() || gpio.wasAnyReleased() || mappedInput.hasRemoteClick()) {
+    lastInputMs = millis();
+    if (powerSaving) {
+      wakeUp();
+      return;
+    }
+  }
+  if (mayNap()) {
+    nap();
+    return;
+  }
+
   if (menuPopup.isActive()) {
     menuPopup.handleInput(mappedInput, [this] { requestUpdate(); });
     if (!menuPopup.isActive()) closeMenu();
@@ -1042,7 +1148,7 @@ void BmpViewerActivity::loop() {
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    activityManager.goToFileBrowser(filePath);
+    leave();
     return;
   }
 

@@ -34,7 +34,7 @@ TEST(CollagePlanner, CoversNinetyPercentWithinTheSnippetLimit) {
   for (uint32_t seed = 1; seed <= 1000; ++seed) {
     for (const auto& screen : kScreens) {
       planner.begin(screen.first, screen.second, kImages.data(), kImages.size(), seed);
-      EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - CollagePlanner::COVER_PERCENT))
+      EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - CollageParams{}.coverPercent))
           << "seed " << seed;
       EXPECT_GT(planner.size(), 0);
       EXPECT_LE(planner.size(), CollagePlanner::MAX_SNIPPETS);
@@ -58,8 +58,8 @@ TEST(CollagePlanner, UsesFourToNineImagesAndEachChosenOne) {
   CollagePlanner planner;
   for (uint32_t seed = 1; seed <= 300; ++seed) {
     planner.begin(480, 800, kImages.data(), kImages.size(), seed);
-    EXPECT_GE(planner.chosenCount(), CollagePlanner::MIN_IMAGES);
-    EXPECT_LE(planner.chosenCount(), CollagePlanner::MAX_IMAGES);
+    EXPECT_GE(planner.chosenCount(), CollageParams{}.minImages);
+    EXPECT_LE(planner.chosenCount(), CollageParams{}.maxImages);
     std::set<uint16_t> used;
     for (int i = 0; i < planner.size(); ++i) used.insert(planner.at(i).image);
     EXPECT_EQ(used.size(), static_cast<size_t>(planner.chosenCount())) << "seed " << seed;
@@ -120,7 +120,7 @@ TEST(CollagePlanner, RepeatsImagesWhenTheFolderHasTooFewOfThem) {
   CollagePlanner planner;
   for (uint32_t seed = 1; seed <= 50; ++seed) {
     planner.begin(480, 800, one.data(), one.size(), seed);
-    EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - CollagePlanner::COVER_PERCENT));
+    EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - CollageParams{}.coverPercent));
     for (int i = 0; i < planner.size(); ++i) EXPECT_EQ(planner.at(i).image, 0);
   }
 }
@@ -189,4 +189,43 @@ TEST(CollagePlanner, PiecesOnTopKeepOffProtectedHeroCores) {
     permille += planner.coveredCorePermille();
   }
   EXPECT_LE(permille / runs, 50);
+}
+
+TEST(CollagePlanner, FollowsItsParametersAtTheirLimits) {
+  CollageParams sparse;
+  sparse.minImages = 1;
+  sparse.maxImages = 1;
+  sparse.heroes = 1;
+  sparse.pieces = 4;
+  sparse.coverPercent = 60;
+  sparse.belowPercent = 0;
+  sparse.protectPercent = 0;
+  sparse.maxZoomPercent = 100;
+  CollageParams dense;
+  dense.minImages = 12;
+  dense.maxImages = 12;
+  dense.heroes = 4;
+  dense.pieces = 24;
+  dense.coverPercent = 95;
+  dense.belowPercent = 100;
+  dense.protectPercent = 100;
+  dense.maxZoomPercent = 300;
+  CollagePlanner planner;
+  for (uint32_t seed = 1; seed <= 200; ++seed) {
+    for (const CollageParams& params : {sparse, dense}) {
+      planner.begin(480, 800, kImages.data(), kImages.size(), seed, params);
+      EXPECT_EQ(planner.chosenCount(), params.minImages) << "seed " << seed;
+      EXPECT_EQ(planner.heroCount(), params.heroes) << "seed " << seed;
+      EXPECT_LE(planner.uncoveredCells() * 100, planner.cellCount() * (100 - params.coverPercent)) << "seed " << seed;
+      EXPECT_LE(planner.size(), CollagePlanner::MAX_SNIPPETS);
+      const int others = planner.size() - planner.heroCount();
+      if (params.belowPercent == 0) EXPECT_EQ(planner.heroStart(), 0) << "seed " << seed;
+      if (params.belowPercent == 100) EXPECT_EQ(planner.heroStart(), others) << "seed " << seed;
+      for (int i = 0; i < planner.size(); ++i) {
+        CollageSnippet region{};
+        planner.region(i, 0, region);
+        expectSourceInside(region, kImages, seed);
+      }
+    }
+  }
 }

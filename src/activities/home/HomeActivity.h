@@ -19,7 +19,7 @@ class HomeActivity final : public Activity {
   bool firstRenderDone = false;
   bool hasOpdsServers = false;
   bool hasPlugins = false;
-  // A saved slideshow to reopen (list home only: the cover grid has fixed tab icons).
+  // Picture show entry (list home only: the cover grid has fixed tab icons).
   bool hasSlideshow = false;
   // The home "library" slot (index 2) shows Plugins while the plugin system is
   // enabled, otherwise OPDS when a server is configured. NONE hides the slot.
@@ -54,8 +54,8 @@ class HomeActivity final : public Activity {
     ++i;
     if (item == HomeMenuItem::LIBRARY) return i;
     ++i;
-    if (slideshow && item == HomeMenuItem::SLIDESHOW) return i;
-    if (item == HomeMenuItem::SLIDESHOW) return 0;
+    if (slideshow && item == HomeMenuItem::PICTURE_SHOW) return i;
+    if (item == HomeMenuItem::PICTURE_SHOW) return 0;
     if (slideshow) ++i;
     if (slot != HomeMenuItem::NONE && item == slot) return i;
     if (item == HomeMenuItem::PLUGINS) return 0;
@@ -72,7 +72,7 @@ class HomeActivity final : public Activity {
     int i = 0;
     if (idx == i++) return HomeMenuItem::FILE_BROWSER;
     if (idx == i++) return HomeMenuItem::LIBRARY;
-    if (slideshow && idx == i++) return HomeMenuItem::SLIDESHOW;
+    if (slideshow && idx == i++) return HomeMenuItem::PICTURE_SHOW;
     if (slot != HomeMenuItem::NONE && idx == i++) return slot;
     if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
     if (idx == i) return HomeMenuItem::SETTINGS_MENU;

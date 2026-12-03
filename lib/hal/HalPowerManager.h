@@ -45,6 +45,10 @@ class HalPowerManager {
   // through the normal power-button wake path.
   void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton = false) const;
 
+  // Light-sleeps for up to ms: RAM, display contents and timers survive. The timer or a press of the power
+  // button (a GPIO, so it wakes at once) ends it; buttons on an ADC ladder are seen by the caller between slices.
+  void lightSleep(uint32_t ms) const;
+
 #if FREEINK_DEVICE_PICCO
   // While USB powers the device, light-sleep instead of deep sleep (deep sleep
   // cannot observe the charger), calling onStatus whenever the charging state
