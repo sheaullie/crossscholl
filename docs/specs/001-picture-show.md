@@ -1,0 +1,116 @@
+# 001 Picture show
+
+Status: Implemented · Since: 2026-12 (baseline, written after the fact) · Code:
+`src/activities/util/BmpViewerActivity.*`, `src/activities/util/CollagePlanner.*`, `src/SlideshowSettings.*`,
+`src/activities/home/` (Picture show menu), `src/main.cpp` (resume, power saving, battery guard),
+`src/components/SleepMoon.*`, `lib/hal/HalPowerManager.*`
+
+## Goal
+Turn the reader into a picture frame: show the pictures of a folder one after another, or build ever new collages
+of torn paper snippets from them ("art mode"), for hours or days, unattended and on battery.
+
+## Behaviour
+
+### Menu and start
+- **B1** "Picture show" on the list Home screen always opens the Picture show menu first. Its first row, already
+  selected, starts the show.
+- **B2** The menu offers:
+  - Start picture show
+  - Picture folder (the last one is preselected, chosen with "Use this folder")
+  - Open picture folder (in Browse Files)
+  - Mode: Slideshow / Art mode
+  - Interval: 10 s, 30 s, 1 min, 5 min, 30 min, 1 h, 6 h, 12 h, 24 h
+  - Art mode settings (B12)
+- **B3** All settings persist in `/.crosspoint/slideshow.json`. Out-of-range values are clamped on load.
+- **B4** **Back** during a show returns to the menu.
+
+### Slideshow
+- **B5** The show starts at the last picture shown when it is still in the folder, else at the first.
+- **B6** The show loops: after the last picture comes the first, both automatically and when paging by hand
+  (buttons, side keys, Bluetooth page turner, swipe). A single picture opened from Browse Files does not loop by
+  hand.
+
+### Switching off and on
+- **B7** Switching off during a show keeps the picture on screen with the Quick Resume moon in the bottom corner.
+  Grayscale pictures keep their gray levels: they are redrawn with the moon in every gray pass.
+- **B8** Switching on continues the show where it stopped. The moon disappears on wake. Holding **Back** while
+  switching on goes to Home instead.
+
+### Power
+- **B9** From an interval of 5 min, the show saves power 30 s after the last button press:
+  - Bluetooth turns off, and the device sleeps between changes, which still happen on time.
+  - Any button wakes it; that press does nothing else and turns Bluetooth back on.
+  - No power saving while USB power is connected.
+- **B10** Deep-discharge guard: on battery, a running show checks the battery every 60 s. At 10 % or less it
+  switches the device off with the picture on screen and a note at the bottom. Switching on after charging
+  continues the show.
+
+### Art mode
+- **B11** A collage is built piece by piece from 4 to 9 random BMP pictures of the folder (setting), until about
+  90 % of the screen is covered. The interval is the pause between collages; paging starts the next one.
+- **B12** Art mode settings:
+  - Style: Dither / Contrast / Auto
+  - Background: over the last collage / blank page
+  - Pictures per collage: min. and max.
+  - Hero pieces: random 2–3, or 1–4
+  - Number of pieces
+  - Coverage
+  - Share of pieces below the heroes
+  - Keeping hero centres free: 0 / 50 / 75 / 100 %
+  - Shadow
+  - Maximum zoom: 100 / 150 / 200 / 300 %
+- **B13** Layout: 2–3 large "hero" pieces near the golden-section points. Many small and few large other pieces,
+  spread by a noise field and pushed apart. About half lie below the heroes, the rest on top, and pieces on top
+  keep off a hero's centre when it is protected.
+- **B14** Source regions:
+  - Each piece weighs 4 candidate windows. Down: centred on the upper thirds line, the middle and the lower
+    thirds line, plus one anywhere. Across: mostly the middle, else a thirds line or anywhere.
+  - The candidate with the most detail wins, balancing brightness with its neighbours.
+  - Parts of a picture already on screen are avoided.
+- **B15** Scale:
+  - In about 70 % of collages exactly one hero shows nearly its whole picture (85–100 %), shaped like the
+    picture (aspect 0.6–1.6).
+  - All other pieces show parts from 0.7× to the maximum zoom, relative to the picture scaled to fill the screen.
+- **B16** Style Auto:
+  - Contrast where a piece splits cleanly into dark and light (split explains ≥ 72 % of the variance and the
+    spread is ≥ 28), else dither.
+  - About one piece in five rolls the style at random instead; contrast then needs a spread of at least 12.
+
+## Decisions
+- The menu always opens first (B1); a direct start was confusing.
+- Collage variety is intentional: not every collage is a hit, and the hope for an even better one is part of the
+  appeal. Tuning favours surprise over predictability (B14–B16).
+- Hard thirds-only or centre-only rules were tried and dropped: centre-only showed dull middles, thirds-only missed
+  centred subjects.
+- Power saving starts at 5 min, because shorter intervals gain little from sleeping.
+
+## Out of scope
+- JPG/PNG pictures in art mode (BMP only).
+- Reader images (EPUB) keep the standard Quick Resume behaviour.
+- The low-battery note is drawn in black and white over grayscale pictures.
+
+## Technical constraints
+- **X4 light sleep:** GPIO13 latches the battery MOSFET. It must be held (`gpio_hold_en`) during light sleep, or
+  the device loses power (`HalPowerManager::lightSleep`).
+- **Grayscale BMPs** are drawn in three passes (BW, LSB, MSB). A later BW-only refresh darkens them, so anything
+  drawn over a kept grayscale frame has to go into every pass (B7).
+- `RenderLock` is not recursive; `onExit` already runs under it.
+- Art mode reads uncompressed BMPs up to 2048 px wide straight from the SD card; 480×800 8-bit grayscale is
+  fastest. The ESP32-C3 has no FPU, so the planner uses fixed point for source regions.
+
+## Device test checklist
+- [ ] Home → Picture show: the menu appears, the first row is selected (B1)
+- [ ] Change folder, mode and interval, reboot: the values are kept (B3)
+- [ ] Slideshow, page past the last picture: the first appears, and back again (B6)
+- [ ] Slideshow with a grayscale BMP, switch off: the picture is as bright as before, with the moon (B7)
+- [ ] Switch on: the moon is gone and the show continues; with Back held, Home appears (B8)
+- [ ] Art mode, switch off and on: the collage shows the moon, which is gone after waking (B7, B8)
+- [ ] Interval 5 min on battery: after 30 s the device sleeps, a change happens on time, a button wakes it (B9)
+- [ ] The same on USB: no power saving (B9)
+- [ ] Battery ≤ 10 % on battery: the device switches off with the note (B10)
+- [ ] Art mode, several collages: heroes, varied pieces, no repeated parts, sometimes one near-whole picture
+  (B13–B15)
+- [ ] Style Auto: mostly sensible choice, now and then a surprising one, no near-solid black pieces (B16)
+
+## Open questions
+- None.
