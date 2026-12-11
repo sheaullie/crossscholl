@@ -21,13 +21,17 @@ constexpr int IDX_FOLDER = 1;
 constexpr int IDX_OPEN_FOLDER = 2;
 constexpr int IDX_MODE = 3;
 constexpr int IDX_INTERVAL = 4;
-constexpr int IDX_ORIENTATION = 5;
-constexpr int IDX_ART = 6;
+constexpr int IDX_START_MODE = 5;
+constexpr int IDX_ORIENTATION = 6;
+constexpr int IDX_ART = 7;
 
 constexpr StrId menuNames[SlideshowMenuActivity::MENU_ITEMS] = {
-    StrId::STR_START_PICTURE_SHOW, StrId::STR_PICTURE_FOLDER, StrId::STR_OPEN_PICTURE_FOLDER,
-    StrId::STR_PICTURE_SHOW_MODE,  StrId::STR_INTERVAL,       StrId::STR_PICTURE_SHOW_ORIENTATION,
-    StrId::STR_ART_MODE_SETTINGS};
+    StrId::STR_START_PICTURE_SHOW,       StrId::STR_PICTURE_FOLDER,   StrId::STR_OPEN_PICTURE_FOLDER,
+    StrId::STR_PICTURE_SHOW_MODE,        StrId::STR_INTERVAL,         StrId::STR_PICTURE_SHOW_START,
+    StrId::STR_PICTURE_SHOW_ORIENTATION, StrId::STR_ART_MODE_SETTINGS};
+// Labels of SlideshowSettings::StartMode.
+constexpr StrId startModeNames[SlideshowSettings::START_MODE_COUNT] = {
+    StrId::STR_START_FROM_BEGINNING, StrId::STR_START_RESUME, StrId::STR_START_RANDOM};
 // Labels of SlideshowSettings::Orientation, the same as the reader's.
 constexpr StrId orientationNames[SlideshowSettings::ORIENTATION_COUNT] = {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW,
                                                                           StrId::STR_LANDSCAPE_CCW};
@@ -98,6 +102,11 @@ void SlideshowMenuActivity::activateIndex(const int index) {
                        });
       requestUpdate();
       return;
+    case IDX_START_MODE:
+      SLIDESHOW.startMode = static_cast<uint8_t>((SLIDESHOW.startMode + 1) % SlideshowSettings::START_MODE_COUNT);
+      SLIDESHOW.saveToFile();
+      requestUpdate();
+      return;
     case IDX_ORIENTATION:
       SLIDESHOW.orientation = static_cast<uint8_t>((SLIDESHOW.orientation + 1) % SlideshowSettings::ORIENTATION_COUNT);
       SLIDESHOW.saveToFile();
@@ -123,6 +132,7 @@ void SlideshowMenuActivity::buildScreen(UiScreen& screen) {
   rowValues_[IDX_OPEN_FOLDER].clear();
   rowValues_[IDX_MODE] = SLIDESHOW.mode == SlideshowSettings::ART ? tr(STR_ART_MODE) : tr(STR_SLIDESHOW);
   rowValues_[IDX_INTERVAL] = SlideshowSettings::INTERVAL_LABELS[SLIDESHOW.interval];
+  rowValues_[IDX_START_MODE] = I18N.get(startModeNames[SLIDESHOW.startMode]);
   rowValues_[IDX_ORIENTATION] = I18N.get(orientationNames[SLIDESHOW.orientation]);
   rowValues_[IDX_ART].clear();
   for (int i = 0; i < MENU_ITEMS; i++) {

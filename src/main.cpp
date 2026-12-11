@@ -1345,8 +1345,9 @@ void loop() {
                                    gpio.getPowerButtonHeldTime() <= PowerButtonClickInput::MAX_CLICK_HOLD_MS;
 
   if (!awaitingClickWindow && millis() >= allowSleepAt && mappedInputManager.powerSleepRequested()) {
-    // If the screenshot combination is potentially being pressed, don't sleep
-    if (screenshotSideKey) {
+    // If the screenshot combination is potentially being pressed, don't sleep (either side key, as above; read
+    // here again so this block stands on its own for test/test_remote_button_input.py)
+    if (gpio.isPressed(HalGPIO::BTN_UP) || gpio.isPressed(HalGPIO::BTN_DOWN)) {
       return;
     }
     LOG_DBG("MAIN", "Power button held %lums, sleeping", gpio.getPowerButtonHeldTime());

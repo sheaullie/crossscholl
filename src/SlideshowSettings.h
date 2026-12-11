@@ -16,6 +16,8 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
   enum Mode : uint8_t { PLAIN = 0, ART = 1, MODE_COUNT };
   enum Style : uint8_t { DITHER = 0, CONTRAST = 1, AUTO = 2, STYLE_COUNT };
   // How the frame stands; the show is drawn upright for it (the menus stay portrait).
+  // Where a slideshow starts; waking a show that was switched off always continues at its picture.
+  enum StartMode : uint8_t { FROM_START = 0, RESUME = 1, RANDOM = 2, START_MODE_COUNT };
   enum Orientation : uint8_t { PORTRAIT = 0, LANDSCAPE_CW = 1, LANDSCAPE_CCW = 2, ORIENTATION_COUNT };
 
   static constexpr int INTERVAL_COUNT = 9;
@@ -37,6 +39,7 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
   uint8_t mode = PLAIN;
   uint8_t interval = 2;  // index into INTERVAL_SECONDS
   uint8_t orientation = PORTRAIT;
+  uint8_t startMode = RESUME;
   // Art mode
   uint8_t style = AUTO;
   bool blankPage = false;
@@ -69,9 +72,10 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
   void sanitize();
   // The chosen folder exists and holds at least one picture.
   bool hasFolder() const { return !startImage().empty(); }
-  // Where a show starts: the last picture shown when it is still in the folder, else the folder's first picture;
-  // empty when there is none.
-  std::string startImage() const;
+  // Where a show starts (startMode): the folder's first picture, the last picture shown when it is still in the
+  // folder, or a random one; `resumed` (waking a show) always takes the last picture shown. Empty when the
+  // folder holds no picture.
+  std::string startImage(bool resumed = false) const;
 
   static const char* getFilePath() { return "/.crosspoint/slideshow.json"; }
   void toJson(JsonDocument& doc) const;

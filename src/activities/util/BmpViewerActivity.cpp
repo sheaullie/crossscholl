@@ -228,6 +228,8 @@ void BmpViewerActivity::onEnter() {
       }
       return;
     }
+    // Start = Random: a shuffled order from the picture shown on.
+    if (SLIDESHOW.startMode == SlideshowSettings::RANDOM) shuffleFrom(currentImageIndex);
     // Resumed plain show: draw the picture again; that brings back its gray levels and clears the moon.
   }
   showImage();
@@ -507,6 +509,8 @@ void BmpViewerActivity::onExit() {
   }
   imageShown = false;
   slideshowIntervalMs = 0;
+  shuffleOrder.clear();
+  shuffleOrder.shrink_to_fit();
   menuPopup.dismiss();
   disableArtMode();
   if (collagePageStored) renderer.discardStoredBwBuffer();
@@ -660,6 +664,19 @@ void BmpViewerActivity::doSetSleepCover() {
   showImage();
 }
 
+void BmpViewerActivity::shuffleFrom(const int first) {
+  shuffleOrder.clear();
+  shufflePos = 0;
+  const size_t count = siblingImages.size();
+  if (count < 2 || count > UINT16_MAX) return;
+  shuffleOrder.reserve(count);
+  for (size_t i = 0; i < count; ++i) shuffleOrder.push_back(static_cast<uint16_t>(i));
+  for (size_t i = count - 1; i > 0; --i) std::swap(shuffleOrder[i], shuffleOrder[esp_random() % (i + 1)]);
+  if (first < 0) return;
+  const auto at = std::find(shuffleOrder.begin(), shuffleOrder.end(), static_cast<uint16_t>(first));
+  if (at != shuffleOrder.end()) std::iter_swap(shuffleOrder.begin(), at);
+}
+
 bool BmpViewerActivity::openSibling(const int delta, const bool wrap) {
   const int count = static_cast<int>(siblingImages.size());
   if (currentImageIndex < 0 || count <= 1) {
@@ -667,6 +684,17 @@ bool BmpViewerActivity::openSibling(const int delta, const bool wrap) {
   }
   int nextIndex = currentImageIndex + delta;
   if (wrap) nextIndex = (nextIndex % count + count) % count;
+  if (shuffleOrder.size() == siblingImages.size()) {
+    // Random order: forward through the round, then a new round that does not start with the picture shown;
+    // back through the round, from its first picture to its last.
+    if (delta > 0 && ++shufflePos >= shuffleOrder.size()) {
+      shuffleFrom(-1);
+      if (shuffleOrder[0] == currentImageIndex) std::swap(shuffleOrder[0], shuffleOrder[1]);
+    } else if (delta < 0) {
+      shufflePos = shufflePos == 0 ? shuffleOrder.size() - 1 : shufflePos - 1;
+    }
+    nextIndex = shuffleOrder[shufflePos];
+  }
   if (nextIndex < 0 || nextIndex >= count) {
     return false;
   }
