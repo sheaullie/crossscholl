@@ -364,7 +364,7 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
 }
 
 void ActivityManager::goToSlideshow(const bool resumed) {
-  std::string start = SLIDESHOW.startImage();
+  std::string start = SLIDESHOW.startImage(resumed);
   if (start.empty()) {
     goToSlideshowMenu();
     return;

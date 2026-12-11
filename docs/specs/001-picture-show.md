@@ -20,13 +20,20 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
   - Open picture folder (in Browse Files)
   - Mode: Slideshow / Art mode
   - Interval: 10 s, 30 s, 1 min, 5 min, 30 min, 1 h, 6 h, 12 h, 24 h
+  - Start: From the start / Resume / Random (B5, B19)
   - Orientation (B17)
   - Art mode settings (B12)
 - **B3** All settings persist in `/.crosspoint/slideshow.json`. Out-of-range values are clamped on load.
 - **B4** **Back** during a show returns to the menu.
 
 ### Slideshow
-- **B5** The show starts at the last picture shown when it is still in the folder, else at the first.
+- **B5** Where a slideshow starts depends on the Start setting:
+  - **From the start:** always at the first picture (file names sorted).
+  - **Resume** (default): at the last picture shown when it is still in the folder, else at the first. The
+    position is saved when the show is left (Back, switching off, menu), not at every change.
+  - **Random:** at a random picture, then in random order (B19).
+  - Waking a show that was switched off always continues at the picture it showed (B8), whatever the setting.
+  - Art mode ignores the setting: collages pick their pictures at random anyway.
 - **B6** The show loops: after the last picture comes the first, both automatically and when paging by hand
   (buttons, side keys, Bluetooth page turner, swipe). A single picture opened from Browse Files does not loop by
   hand.
@@ -87,6 +94,12 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
 - **B18** Sleep screen "Last saved collage": a collage wider than high (saved from a landscape show) is shown in
   landscape, filling the screen (the show's landscape direction, else Landscape CW).
 
+### Random order
+- **B19** With Start = Random, a slideshow shows every picture of the folder once in a shuffled order, then
+  shuffles again. The first picture of a new round is never the one just shown, so no picture appears twice in a
+  row. The automatic change and paging forward follow the order; paging back goes back in it, and from the first
+  picture of a round to its last. After waking, the order is shuffled anew, starting with the picture shown.
+
 ## Decisions
 - The menu always opens first (B1); a direct start was confusing.
 - Collage variety is intentional: not every collage is a hit, and the hope for an even better one is part of the
@@ -131,6 +144,11 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
 - [ ] Landscape show, switch off: moon upright in the bottom-left corner of the rotated picture, gray levels kept;
   switch on: resumes rotated, moon gone (B17)
 - [ ] Back to the menu: portrait; a single picture from Browse Files: portrait (B17)
+- [ ] Start = From the start: the show always begins with picture 1, also after Back and a new start (B5)
+- [ ] Start = Resume: leave at picture 4, start again: it continues at picture 4 (B5)
+- [ ] Start = Random: the first picture varies; one round shows every picture once; the next round has another
+  order and no picture twice in a row; paging back shows the previous picture of the order (B19)
+- [ ] Every Start setting: switch off and on, the show continues at the same picture (B5, B8)
 - [ ] Landscape art mode, save a collage, sleep screen "Last saved collage": fills the screen in landscape (B18)
 
 ## Open questions

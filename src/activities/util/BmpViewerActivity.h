@@ -79,6 +79,12 @@ class BmpViewerActivity final : public Activity {
   Launch launch = Launch::Single;
   std::vector<std::string> siblingImages;
   int currentImageIndex = -1;
+  // Start = Random: the folder's pictures in shuffled order (indices into siblingImages, 2 bytes each) and the
+  // position in it; empty otherwise.
+  std::vector<uint16_t> shuffleOrder;
+  size_t shufflePos = 0;
+  // Shuffles all pictures, `first` (when >= 0) at the front.
+  void shuffleFrom(int first);
   OptionPopup menuPopup;
   // Slideshow: 0 is off. Kept only while this screen is open.
   uint32_t slideshowIntervalMs = 0;

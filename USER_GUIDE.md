@@ -118,6 +118,9 @@ The Home screen is the main entry point to the firmware. From here you can navig
 - **Open picture folder**: browse it in Browse Files
 - **Mode**: **Slideshow** (one picture after another) or **Art mode** (collages of BMP pictures)
 - **Interval**: 10 s, 30 s, 1 min, 5 min, 30 min, 1 h, 6 h, 12 h or 24 h
+- **Start**: **From the start** (always the first picture), **Resume** (the last picture shown, the default) or
+  **Random** (every picture once in a shuffled order, then a new order). Switching the device off and on always
+  continues at the picture shown. Art mode picks its pictures at random anyway
 - **Orientation**: **Portrait**, **Landscape CW** or **Landscape CCW**, for a frame standing either way. The show
   is drawn upright for it (pictures of the other shape get white margins); the menus stay portrait. A collage saved
   in landscape also fills the screen in landscape as the sleep screen
