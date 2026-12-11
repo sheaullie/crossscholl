@@ -11,6 +11,7 @@
 void SlideshowSettings::sanitize() {
   mode = std::min<uint8_t>(mode, MODE_COUNT - 1);
   interval = std::min<uint8_t>(interval, INTERVAL_COUNT - 1);
+  orientation = std::min<uint8_t>(orientation, ORIENTATION_COUNT - 1);
   style = std::min<uint8_t>(style, STYLE_COUNT - 1);
   minImages = std::clamp<uint8_t>(minImages, 1, 12);
   maxImages = std::clamp<uint8_t>(maxImages, minImages, 12);
@@ -52,6 +53,7 @@ void SlideshowSettings::toJson(JsonDocument& doc) const {
   doc["lastImage"] = lastImage;
   doc["mode"] = mode;
   doc["interval"] = interval;
+  doc["orientation"] = orientation;
   doc["style"] = style;
   doc["blankPage"] = blankPage;
   doc["minImages"] = minImages;
@@ -71,6 +73,7 @@ bool SlideshowSettings::fromJson(JsonVariantConst doc) {
   lastImage = doc["lastImage"] | "";
   mode = doc["mode"] | static_cast<uint8_t>(PLAIN);
   interval = doc["interval"] | static_cast<uint8_t>(2);
+  orientation = doc["orientation"] | static_cast<uint8_t>(PORTRAIT);
   style = doc["style"] | static_cast<uint8_t>(AUTO);
   blankPage = doc["blankPage"] | false;
   minImages = doc["minImages"] | static_cast<uint8_t>(4);

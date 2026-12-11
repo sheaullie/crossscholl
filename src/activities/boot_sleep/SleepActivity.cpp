@@ -32,7 +32,6 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
-#include "images/MoonIcon.h"
 
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
@@ -799,11 +798,18 @@ void SleepActivity::onEnter() {
       return renderBlankSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):
       return renderCustomSleepScreen();
-    case (CrossPointSettings::SLEEP_SCREEN_MODE::LAST_COLLAGE):
-      if (APP_STATE.lastCollagePath.empty() || !renderCustomSleepBmp(APP_STATE.lastCollagePath)) {
-        renderDefaultSleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::LAST_COLLAGE): {
+      // A collage saved from a landscape Picture show is wider than high: show it in landscape, filling the
+      // screen, instead of shrunk into portrait.
+      const auto orientation = renderer.getOrientation();
+      if (!APP_STATE.lastCollagePath.empty() && isLandscapeBmp(APP_STATE.lastCollagePath)) {
+        renderer.setOrientation(SLIDESHOW.landscapeOrientation());
       }
+      const bool shown = !APP_STATE.lastCollagePath.empty() && renderCustomSleepBmp(APP_STATE.lastCollagePath);
+      renderer.setOrientation(orientation);
+      if (!shown) renderDefaultSleepScreen();
       return;
+    }
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER):
       return renderCoverSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):
@@ -815,6 +821,13 @@ void SleepActivity::onEnter() {
     default:
       return renderDefaultSleepScreen();
   }
+}
+
+bool SleepActivity::isLandscapeBmp(const std::string& path) {
+  HalFile file;
+  if (!Storage.openFileForRead("SLP", path, file)) return false;
+  Bitmap bitmap(file);
+  return bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > bitmap.getHeight();
 }
 
 bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
@@ -1180,9 +1193,8 @@ void SleepActivity::renderCoverSleepScreen() const {
 }
 
 void SleepActivity::renderLastScreenSleepScreen() const {
-  int x, y;
-  sleepmoon::origin(renderer, x, y);
-  renderer.drawImage(MoonIcon, x, y, MOONICON_WIDTH, MOONICON_HEIGHT);
+  // Drawn pixel by pixel, so it stands upright in the corner in any orientation (a landscape Picture show).
+  sleepmoon::draw(renderer, GfxRenderer::BW, false);
   // Only the moon differs from the displayed frame, so a differential FAST
   // update adds it without the flashing clean pass (which sweeps the panel
   // through the inverse — a full white flash on a night-mode page).

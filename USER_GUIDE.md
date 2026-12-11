@@ -118,6 +118,9 @@ The Home screen is the main entry point to the firmware. From here you can navig
 - **Open picture folder**: browse it in Browse Files
 - **Mode**: **Slideshow** (one picture after another) or **Art mode** (collages of BMP pictures)
 - **Interval**: 10 s, 30 s, 1 min, 5 min, 30 min, 1 h, 6 h, 12 h or 24 h
+- **Orientation**: **Portrait**, **Landscape CW** or **Landscape CCW**, for a frame standing either way. The show
+  is drawn upright for it (pictures of the other shape get white margins); the menus stay portrait. A collage saved
+  in landscape also fills the screen in landscape as the sleep screen
 - **Art mode settings**: style, background, pictures per collage (min./max.), hero pieces, pieces, coverage, share below the heroes, keeping hero centres free, shadow and maximum zoom
 
 The show loops: after the last picture comes the first again, also when paging by hand. **Back** during a picture show returns to this menu. Switching the device off during a picture show keeps the picture on screen with the small moon icon in the corner (as with Quick Resume; grayscale pictures keep their gray levels), and switching it on again continues the show (hold **Back** while switching on to go to Home instead). From an interval of 5 min, the show saves power 30 s after the last button press: Bluetooth turns off and the device sleeps between changes, which still happen on time. Any button wakes it (that press does nothing else) and turns Bluetooth back on. There is no power saving while USB power is connected. To protect the battery from deep discharge, a picture show running on battery switches the device off at 10 % battery: the picture stays on screen with a note at the bottom, and after charging, switching on continues the show.

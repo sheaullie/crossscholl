@@ -20,6 +20,7 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
   - Open picture folder (in Browse Files)
   - Mode: Slideshow / Art mode
   - Interval: 10 s, 30 s, 1 min, 5 min, 30 min, 1 h, 6 h, 12 h, 24 h
+  - Orientation (B17)
   - Art mode settings (B12)
 - **B3** All settings persist in `/.crosspoint/slideshow.json`. Out-of-range values are clamped on load.
 - **B4** **Back** during a show returns to the menu.
@@ -76,6 +77,16 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
     spread is ≥ 28), else dither.
   - About one piece in five rolls the style at random instead; contrast then needs a spread of at least 12.
 
+### Orientation
+- **B17** Orientation: Portrait, Landscape CW or Landscape CCW (the reader's labels), so the frame can stand
+  either way. The running show is drawn upright for it; the Picture show menu and the in-show popup menu stay
+  portrait like all other menus. Every picture and every collage piece stands upright for the viewer whatever the
+  shape of its source picture; a picture of the other shape is shown whole with white margins. Collages use the
+  whole landscape area. Asleep, the picture, the moon and the low-battery note stay in the show's orientation, and
+  the show resumes rotated. A single picture opened from Browse Files stays portrait.
+- **B18** Sleep screen "Last saved collage": a collage wider than high (saved from a landscape show) is shown in
+  landscape, filling the screen (the show's landscape direction, else Landscape CW).
+
 ## Decisions
 - The menu always opens first (B1); a direct start was confusing.
 - Collage variety is intentional: not every collage is a hit, and the hope for an even better one is part of the
@@ -83,6 +94,10 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
 - Hard thirds-only or centre-only rules were tried and dropped: centre-only showed dull middles, thirds-only missed
   centred subjects.
 - Power saving starts at 5 min, because shorter intervals gain little from sleeping.
+- A picture whose shape does not match the show's orientation is shown upright with margins, neither cropped nor
+  turned sideways (B17).
+- Orientation is the renderer's per-pixel rotation (`GfxRenderer::setOrientation`): source pictures and
+  snippets need no rotation of their own.
 
 ## Out of scope
 - JPG/PNG pictures in art mode (BMP only).
@@ -111,6 +126,12 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
 - [ ] Art mode, several collages: heroes, varied pieces, no repeated parts, sometimes one near-whole picture
   (B13–B15)
 - [ ] Style Auto: mostly sensible choice, now and then a surprising one, no near-solid black pieces (B16)
+- [ ] Both landscape orientations, portrait and landscape source pictures, slideshow and art mode: everything
+  upright, collages fill the landscape screen, paging works (B17)
+- [ ] Landscape show, switch off: moon upright in the bottom-left corner of the rotated picture, gray levels kept;
+  switch on: resumes rotated, moon gone (B17)
+- [ ] Back to the menu: portrait; a single picture from Browse Files: portrait (B17)
+- [ ] Landscape art mode, save a collage, sleep screen "Last saved collage": fills the screen in landscape (B18)
 
 ## Open questions
 - None.
