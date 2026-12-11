@@ -1,8 +1,71 @@
-# CrossPoint Reader
+# crossscholl — a CrossPoint Reader fork
+
+**crossscholl** is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader),
+the open-source e-reader firmware. It turns the reader into a picture frame as well: a picture show with slideshows
+and ever new collages of torn paper snippets. Everything else is CrossPoint, kept in sync with its `develop`
+branch.
+
+## What this fork adds
+
+- **Picture show** (Home → Picture show), with its own menu:
+  - **Slideshow:** the pictures of a folder, looping. Intervals run from 10 s to 24 h.
+  - **Portrait or landscape:** the frame can stand either way, and pictures of the other shape get white margins.
+  - **Continues after switching off:** the picture stays on screen with a small moon, grayscale pictures keep their
+    gray levels, and switching on continues the show.
+  - **Power saving:** from a 5 min interval the device sleeps between changes. On battery the show switches off at
+    10 % to protect the battery.
+- **Art mode:** collages from the folder's BMP pictures, assembled piece by piece:
+  - torn, shadowed snippets laid out around golden-section "hero" pieces
+  - snippets cut around the middle and thirds lines, preferring detail and avoiding repeats
+  - in most collages one large piece shows nearly its whole picture
+  - dither, contrast or automatic style, with a little chance mixed in
+- **Saving collages:** Power + a side button saves the collage on screen. The latest one can be the sleep screen.
+- **"Previous book" on a power-button double click:** switches back and forth between the two latest books.
+- **A more robust screenshot combo:** Power + either side button, in any order.
+
+The [user guide](USER_GUIDE.md#31-home-screen) describes how to use them. The
+[feature specs](docs/specs/README.md) define the behaviour and list a device test checklist for each feature.
+
+## AI-generated code
+
+**All code and documentation this fork adds to CrossPoint was written by an AI**, Anthropic's Claude, working
+in [Claude Code](https://claude.com/claude-code). The maintainer:
+
+- sets the requirements and agrees the behaviour in the [specs](docs/specs/README.md)
+- decides the trade-offs
+- tests every change on an Xteink X4 before it is merged
+
+Nobody has reviewed the added code line by line, and the host unit tests for it have not been run. Treat it as
+experimental. From the commit that added this section on, the fork's commits carry a `Co-Authored-By: Claude` line;
+the earlier fork commits do not, but they are AI-generated too. Everything that comes from CrossPoint is the work of its community.
+
+## Installing this fork
+
+The CrossPoint web installer installs **official CrossPoint**, not this fork. To run crossscholl, build and flash
+it yourself (see [Development quick start](#development-quick-start) for the tools):
+
+```bash
+git clone --recursive https://github.com/sheaullie/crossscholl
+cd crossscholl
+pio run -e default -t upload
+```
+
+The fork is tested only on the **Xteink X4**. To go back, flash an official release with the
+[CrossPoint web installer](https://crosspointreader.com/#flash-tools).
+
+## Relationship to CrossPoint
+
+This fork is not affiliated with the CrossPoint team. Please do not report problems with the fork's features to
+CrossPoint. The funding badge and links below support CrossPoint itself. The fork merges CrossPoint's `develop`
+branch regularly and keeps its MIT [license](LICENSE).
+
+---
+
+*The rest of this README is CrossPoint's own.*
+
+## CrossPoint Reader
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
-
-> **crossscholl** is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). It adds an image slideshow and an art mode that builds collages from your pictures (see [Image viewer, slideshow and art mode](#what-can-crosspoint-do)). Everything else follows upstream CrossPoint.
 
 CrossPoint is open-source e-reader firmware - community-built, fully hackable, free forever. It's maintained by a growing community of developers and readers who believe your device should do what you want - not what a manufacturer decided for you.
 
@@ -28,7 +91,7 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
 
 - **Highlights and clippings**: highlight text in EPUBs and save excerpts as clippings. Use the reader menu on button devices, or hold a word and drag the selection handles on touch devices. Look up selected words or phrases in the dictionary. Enable Sync Clippings to sync saved excerpts through a compatible CrossPoint Sync server. See [Clippings and Highlights](USER_GUIDE.md#53-clippings-and-highlights).
 
-- **Image viewer, slideshow and art mode** (crossscholl): step through the images in a folder with the buttons or a Bluetooth page turner. The **Picture show** on Home has its own menu (folder, slideshow or art mode, intervals from 10 s to 24 h, art-mode settings), continues after switching off with the picture kept on screen, and saves power between changes at long intervals with Bluetooth off. Art mode turns the folder's BMP files into scrapbook-like collages of torn, shadowed paper snippets from 4 to 9 random images, assembled piece by piece on screen, in dither, contrast or automatic style. See [Browse Files](USER_GUIDE.md#33-browse-files-screen).
+- **Image viewer, slideshow and art mode** (crossscholl): see [What this fork adds](#what-this-fork-adds).
 
 - **Screenshots.**
 
@@ -89,6 +152,8 @@ USB port or browser before assuming the device is locked. Only reach for the unl
 > the firmware you flashed doesn't support OTA, **there is no way out**.
 
 ## Install firmware
+
+> **crossscholl:** the installers below install official CrossPoint. See [Installing this fork](#installing-this-fork).
 
 ### Web installer (recommended)
 

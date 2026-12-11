@@ -3,6 +3,9 @@
 Lightweight specs for the features this fork adds on top of CrossPoint. A spec says **what** a feature does and
 **why**, in terms a user can check on the device. The code says how.
 
+The fork's code is AI-generated (see the [README](../../README.md#ai-generated-code)). The specs are where the
+maintainer decides the behaviour, and their device test checklists are how it is checked before a merge.
+
 ## Why specs here
 
 - **Upstream merges:** when a CrossPoint change touches the same code, the spec tells what must still hold after
