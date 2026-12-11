@@ -39,6 +39,7 @@ struct DirectPixelWriter {
   int rowPhyXBase, rowPhyYBase;
   int rowLogicalY;
 
+  // cppcheck-suppress constParameterReference // the writer draws into this renderer's frame buffer
   void init(GfxRenderer& renderer) {
     fb = renderer.getWriteTarget();
     originY = renderer.getWriteOriginY();
