@@ -1,5 +1,6 @@
 #pragma once
 #include <ArduinoJson.h>
+#include <GfxRenderer.h>
 #include <PersistableStore.h>
 
 #include <cstdint>
@@ -14,6 +15,8 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
  public:
   enum Mode : uint8_t { PLAIN = 0, ART = 1, MODE_COUNT };
   enum Style : uint8_t { DITHER = 0, CONTRAST = 1, AUTO = 2, STYLE_COUNT };
+  // How the frame stands; the show is drawn upright for it (the menus stay portrait).
+  enum Orientation : uint8_t { PORTRAIT = 0, LANDSCAPE_CW = 1, LANDSCAPE_CCW = 2, ORIENTATION_COUNT };
 
   static constexpr int INTERVAL_COUNT = 9;
   static constexpr uint32_t INTERVAL_SECONDS[INTERVAL_COUNT] = {10, 30, 60, 300, 1800, 3600, 21600, 43200, 86400};
@@ -33,6 +36,7 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
   std::string lastImage;  // last picture shown, to continue from
   uint8_t mode = PLAIN;
   uint8_t interval = 2;  // index into INTERVAL_SECONDS
+  uint8_t orientation = PORTRAIT;
   // Art mode
   uint8_t style = AUTO;
   bool blankPage = false;
@@ -50,6 +54,17 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
 
   uint32_t intervalMs() const { return INTERVAL_SECONDS[interval < INTERVAL_COUNT ? interval : 0] * 1000u; }
   bool savesPower() const { return interval >= POWER_SAVE_FROM_INTERVAL; }
+  // The renderer orientation a running show draws in.
+  GfxRenderer::Orientation rendererOrientation() const {
+    return orientation == LANDSCAPE_CW    ? GfxRenderer::LandscapeClockwise
+           : orientation == LANDSCAPE_CCW ? GfxRenderer::LandscapeCounterClockwise
+                                          : GfxRenderer::Portrait;
+  }
+  // Landscape for a landscape-shaped picture shown outside the show (the sleep screen): the show's landscape
+  // direction, or the clockwise one when the show runs in portrait.
+  GfxRenderer::Orientation landscapeOrientation() const {
+    return orientation == LANDSCAPE_CCW ? GfxRenderer::LandscapeCounterClockwise : GfxRenderer::LandscapeClockwise;
+  }
   // Keeps every value in its menu range (also after hand-edited or older files).
   void sanitize();
   // The chosen folder exists and holds at least one picture.

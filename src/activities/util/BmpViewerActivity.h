@@ -85,6 +85,7 @@ class BmpViewerActivity final : public Activity {
   unsigned long lastImageShownMs = 0;
   bool imageShown = false;
   bool sleepPending = false;         // leaving for sleep: a Picture show keeps its picture on screen
+  bool rotated = false;              // a Picture show drawing in the show's orientation (SLIDESHOW.orientation)
   bool paintSleepMoon = false;       // drawImage(): add the sleep moon to every pass
   bool grayImageDrawn = false;       // drawImage() drew a grayscale BMP (with the moon when asked)
   bool powerSaving = false;          // Bluetooth off; the show changes on its own until a button wakes it

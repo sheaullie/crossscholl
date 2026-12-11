@@ -11,7 +11,7 @@ class SlideshowMenuActivity final : public UiListActivity {
  public:
   explicit SlideshowMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
-  static constexpr int MENU_ITEMS = 6;
+  static constexpr int MENU_ITEMS = 7;
 
   void render(RenderLock&&) override;
 

@@ -205,6 +205,12 @@ void BmpViewerActivity::onEnter() {
     const bool resumed = launch == Launch::Resumed;
     launch = Launch::Single;
     slideshowIntervalMs = SLIDESHOW.intervalMs();
+    // The show stands as the frame does; everything below draws upright for it (the menus stay portrait).
+    rotated = SLIDESHOW.orientation != SlideshowSettings::PORTRAIT;
+    if (rotated) {
+      RenderLock lock;
+      renderer.setOrientation(SLIDESHOW.rendererOrientation());
+    }
     if (SLIDESHOW.mode == SlideshowSettings::ART && enableArtMode()) {
       if (resumed) {
         // The last collage is back in the framebuffer, without the sleep moon: show it once to clear the moon
@@ -504,7 +510,11 @@ void BmpViewerActivity::onExit() {
   disableArtMode();
   if (collagePageStored) renderer.discardStoredBwBuffer();
   collagePageStored = false;
+  // Asleep, the picture stays in the show's orientation, so the sleep moon lands upright in its corner; the
+  // device restarts in portrait.
   if (keepPicture) return;
+  if (rotated) renderer.setOrientation(GfxRenderer::Portrait);
+  rotated = false;
   renderer.clearScreen();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }
@@ -1136,8 +1146,12 @@ void BmpViewerActivity::handleCollageInput() {
 }
 
 void BmpViewerActivity::render(RenderLock&&) {
-  // Images and collages are drawn on the loop task; only the menu is painted over them here.
+  // Images and collages are drawn on the loop task; only the menu is painted over them here, in portrait like
+  // every other menu.
+  const auto orientation = renderer.getOrientation();
+  renderer.setOrientation(GfxRenderer::Portrait);
   menuPopup.processRender(renderer, mappedInput);
+  renderer.setOrientation(orientation);
 }
 
 void BmpViewerActivity::loop() {
