@@ -15,6 +15,7 @@ void SlideshowSettings::sanitize() {
   orientation = std::min<uint8_t>(orientation, ORIENTATION_COUNT - 1);
   startMode = std::min<uint8_t>(startMode, START_MODE_COUNT - 1);
   style = std::min<uint8_t>(style, STYLE_COUNT - 1);
+  background = std::min<uint8_t>(background, BACKGROUND_COUNT - 1);
   minImages = std::clamp<uint8_t>(minImages, 1, 12);
   maxImages = std::clamp<uint8_t>(maxImages, minImages, 12);
   heroes = std::min<uint8_t>(heroes, HERO_CHOICES - 1);
@@ -27,6 +28,12 @@ void SlideshowSettings::sanitize() {
   if (std::find(std::begin(ZOOM_PERCENT), std::end(ZOOM_PERCENT), maxZoomPercent) == std::end(ZOOM_PERCENT)) {
     maxZoomPercent = 200;
   }
+  artType = std::min<uint8_t>(artType, ART_TYPE_COUNT - 1);
+  polaroidStyle = std::min<uint8_t>(polaroidStyle, STYLE_COUNT - 1);
+  polaroidBackground = std::min<uint8_t>(polaroidBackground, BACKGROUND_COUNT - 1);
+  polaroidMin = std::clamp<uint8_t>(polaroidMin, 2, 12);
+  polaroidMax = std::clamp<uint8_t>(polaroidMax, polaroidMin, 12);
+  polaroidTilt = std::min<uint8_t>(polaroidTilt, 15);
 }
 
 std::string SlideshowSettings::startImage(const bool resumed) const {
@@ -59,7 +66,7 @@ void SlideshowSettings::toJson(JsonDocument& doc) const {
   doc["orientation"] = orientation;
   doc["startMode"] = startMode;
   doc["style"] = style;
-  doc["blankPage"] = blankPage;
+  doc["background"] = background;
   doc["minImages"] = minImages;
   doc["maxImages"] = maxImages;
   doc["heroes"] = heroes;
@@ -69,6 +76,14 @@ void SlideshowSettings::toJson(JsonDocument& doc) const {
   doc["protectPercent"] = protectPercent;
   doc["shadow"] = shadow;
   doc["maxZoomPercent"] = maxZoomPercent;
+  doc["artType"] = artType;
+  doc["polaroidStyle"] = polaroidStyle;
+  doc["polaroidBackground"] = polaroidBackground;
+  doc["polaroidMin"] = polaroidMin;
+  doc["polaroidMax"] = polaroidMax;
+  doc["polaroidTilt"] = polaroidTilt;
+  doc["polaroidShadow"] = polaroidShadow;
+  doc["polaroidFasteners"] = polaroidFasteners;
   doc["resumeOnBoot"] = resumeOnBoot;
 }
 
@@ -80,7 +95,9 @@ bool SlideshowSettings::fromJson(JsonVariantConst doc) {
   orientation = doc["orientation"] | static_cast<uint8_t>(PORTRAIT);
   startMode = doc["startMode"] | static_cast<uint8_t>(RESUME);
   style = doc["style"] | static_cast<uint8_t>(AUTO);
-  blankPage = doc["blankPage"] | false;
+  // Older files only knew "blankPage" for a white page.
+  const bool blankPage = doc["blankPage"] | false;
+  background = doc["background"] | static_cast<uint8_t>(blankPage ? WHITE : LAYER);
   minImages = doc["minImages"] | static_cast<uint8_t>(4);
   maxImages = doc["maxImages"] | static_cast<uint8_t>(9);
   heroes = doc["heroes"] | static_cast<uint8_t>(0);
@@ -90,6 +107,14 @@ bool SlideshowSettings::fromJson(JsonVariantConst doc) {
   protectPercent = doc["protectPercent"] | static_cast<uint8_t>(75);
   shadow = doc["shadow"] | true;
   maxZoomPercent = doc["maxZoomPercent"] | static_cast<uint16_t>(200);
+  artType = doc["artType"] | static_cast<uint8_t>(COLLAGE);
+  polaroidStyle = doc["polaroidStyle"] | static_cast<uint8_t>(AUTO);
+  polaroidBackground = doc["polaroidBackground"] | static_cast<uint8_t>(LAYER);
+  polaroidMin = doc["polaroidMin"] | static_cast<uint8_t>(4);
+  polaroidMax = doc["polaroidMax"] | static_cast<uint8_t>(7);
+  polaroidTilt = doc["polaroidTilt"] | static_cast<uint8_t>(8);
+  polaroidShadow = doc["polaroidShadow"] | true;
+  polaroidFasteners = doc["polaroidFasteners"] | true;
   resumeOnBoot = doc["resumeOnBoot"] | false;
   sanitize();
   return true;

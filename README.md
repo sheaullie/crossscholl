@@ -19,6 +19,9 @@ branch.
   - snippets cut around the middle and thirds lines, preferring detail and avoiding repeats
   - in most collages one large piece shows nearly its whole picture
   - dither, contrast or automatic style, with a little chance mixed in
+- **Polaroid wall:** a second art: tilted instant prints of one size with square photos, a shadow and tape or pins.
+  Number and tilt are settings.
+- **Background:** both arts paint over the last picture or start on a white or black page.
 - **Saving collages:** Power + a side button saves the collage on screen. The latest one can be the sleep screen.
 - **"Previous book" on a power-button double click:** switches back and forth between the two latest books.
 - **A more robust screenshot combo:** Power + either side button, in any order.

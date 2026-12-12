@@ -61,3 +61,4 @@ One or two sentences: what the user gets and why.
 | [001](001-picture-show.md) | Picture show: slideshow and art-mode collages | Implemented |
 | [002](002-previous-book.md) | Power double click "Previous book" | Implemented |
 | [003](003-screenshot-and-collage-saving.md) | Screenshot combo and saving collages | Implemented |
+| [004](004-polaroid-wall.md) | Polaroid wall (art mode) | Implemented |

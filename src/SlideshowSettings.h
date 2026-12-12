@@ -15,9 +15,13 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
  public:
   enum Mode : uint8_t { PLAIN = 0, ART = 1, MODE_COUNT };
   enum Style : uint8_t { DITHER = 0, CONTRAST = 1, AUTO = 2, STYLE_COUNT };
-  // How the frame stands; the show is drawn upright for it (the menus stay portrait).
+  // The kind of art in art mode; each keeps its own options.
+  enum ArtType : uint8_t { COLLAGE = 0, POLAROID = 1, ART_TYPE_COUNT };
+  // What a new piece of art is laid on: the last one, or a white or black page.
+  enum Background : uint8_t { LAYER = 0, WHITE = 1, BLACK = 2, BACKGROUND_COUNT };
   // Where a slideshow starts; waking a show that was switched off always continues at its picture.
   enum StartMode : uint8_t { FROM_START = 0, RESUME = 1, RANDOM = 2, START_MODE_COUNT };
+  // How the frame stands; the show is drawn upright for it (the menus stay portrait).
   enum Orientation : uint8_t { PORTRAIT = 0, LANDSCAPE_CW = 1, LANDSCAPE_CCW = 2, ORIENTATION_COUNT };
 
   static constexpr int INTERVAL_COUNT = 9;
@@ -41,8 +45,10 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
   uint8_t orientation = PORTRAIT;
   uint8_t startMode = RESUME;
   // Art mode
+  uint8_t artType = COLLAGE;
+  // Collage
   uint8_t style = AUTO;
-  bool blankPage = false;
+  uint8_t background = LAYER;
   uint8_t minImages = 4;
   uint8_t maxImages = 9;
   uint8_t heroes = 0;
@@ -52,11 +58,24 @@ class SlideshowSettings : public PersistableStore<SlideshowSettings> {
   uint8_t protectPercent = 75;
   bool shadow = true;
   uint16_t maxZoomPercent = 200;
+  // Polaroid wall
+  uint8_t polaroidStyle = AUTO;
+  uint8_t polaroidBackground = LAYER;
+  uint8_t polaroidMin = 4;
+  uint8_t polaroidMax = 7;
+  uint8_t polaroidTilt = 8;  // degrees
+  bool polaroidShadow = true;
+  bool polaroidFasteners = true;
   // The show was running when the device was switched off: start straight into it.
   bool resumeOnBoot = false;
 
   uint32_t intervalMs() const { return INTERVAL_SECONDS[interval < INTERVAL_COUNT ? interval : 0] * 1000u; }
   bool savesPower() const { return interval >= POWER_SAVE_FROM_INTERVAL; }
+  // The style and the background of the chosen art type.
+  uint8_t& artStyle() { return artType == POLAROID ? polaroidStyle : style; }
+  uint8_t artStyle() const { return artType == POLAROID ? polaroidStyle : style; }
+  uint8_t& artBackground() { return artType == POLAROID ? polaroidBackground : background; }
+  uint8_t artBackground() const { return artType == POLAROID ? polaroidBackground : background; }
   // The renderer orientation a running show draws in.
   GfxRenderer::Orientation rendererOrientation() const {
     return orientation == LANDSCAPE_CW    ? GfxRenderer::LandscapeClockwise
