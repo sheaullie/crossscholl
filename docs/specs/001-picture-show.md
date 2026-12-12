@@ -56,9 +56,10 @@ of torn paper snippets from them ("art mode"), for hours or days, unattended and
 ### Art mode
 - **B11** A collage is built piece by piece from 4 to 9 random BMP pictures of the folder (setting), until about
   90 % of the screen is covered. The interval is the pause between collages; paging starts the next one.
-- **B12** Art mode settings:
+- **B12** Art mode settings start with **Art**: Collage (B11–B16) or Polaroid wall (spec 004). Below it the page
+  shows only the options of the chosen art; each art keeps its own. The Collage options:
   - Style: Dither / Contrast / Auto
-  - Background: over the last collage / blank page
+  - Background: over the last collage / white page / black page
   - Pictures per collage: min. and max.
   - Hero pieces: random 2–3, or 1–4
   - Number of pieces

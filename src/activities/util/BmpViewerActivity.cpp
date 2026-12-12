@@ -50,7 +50,7 @@ constexpr int SLIDESHOW_INTERVAL_COUNT = SlideshowSettings::INTERVAL_COUNT + 1;
 constexpr int ART_MAX_WIDTH = 2048;
 constexpr size_t ART_MAX_IMAGES = 256;
 
-enum class MenuItem : uint8_t { Interval, ArtMode, ArtStyle, ArtBackground, SleepCover };
+enum class MenuItem : uint8_t { Interval, ArtMode, ArtType, ArtStyle, ArtBackground, SleepCover };
 struct MenuEntry {
   MenuItem item;
   uint8_t value;
@@ -739,12 +739,18 @@ void BmpViewerActivity::showMenu(const int selected) {
     add(labelled(tr(STR_ART_MODE), artMode ? tr(STR_STATE_ON) : tr(STR_STATE_OFF)), MenuItem::ArtMode, 0);
   }
   if (artMode) {
-    const char* style = SLIDESHOW.style == SlideshowSettings::DITHER     ? tr(STR_ART_DITHER)
-                        : SLIDESHOW.style == SlideshowSettings::CONTRAST ? tr(STR_FILTER_CONTRAST)
-                                                                         : tr(STR_ART_AUTO);
+    const bool polaroid = SLIDESHOW.artType == SlideshowSettings::POLAROID;
+    add(labelled(tr(STR_ART_TYPE), polaroid ? tr(STR_ART_POLAROID) : tr(STR_ART_COLLAGE)), MenuItem::ArtType, 0);
+    const uint8_t artStyle = SLIDESHOW.artStyle();
+    const char* style = artStyle == SlideshowSettings::DITHER     ? tr(STR_ART_DITHER)
+                        : artStyle == SlideshowSettings::CONTRAST ? tr(STR_FILTER_CONTRAST)
+                                                                  : tr(STR_ART_AUTO);
     add(labelled(tr(STR_STYLE), style), MenuItem::ArtStyle, 0);
-    add(labelled(tr(STR_ART_BACKGROUND), SLIDESHOW.blankPage ? tr(STR_ART_BLANK) : tr(STR_ART_LAYER)),
-        MenuItem::ArtBackground, 0);
+    const uint8_t artBackground = SLIDESHOW.artBackground();
+    const char* background = artBackground == SlideshowSettings::WHITE   ? tr(STR_ART_WHITE)
+                             : artBackground == SlideshowSettings::BLACK ? tr(STR_ART_BLACK)
+                                                                         : tr(STR_ART_LAYER);
+    add(labelled(tr(STR_ART_BACKGROUND), background), MenuItem::ArtBackground, 0);
   } else if (canSetSleepCover()) {
     add(tr(STR_SET_SLEEP_COVER), MenuItem::SleepCover, 0);
   }
@@ -771,12 +777,18 @@ void BmpViewerActivity::showMenu(const int selected) {
           return;
         }
         break;
+      case MenuItem::ArtType:
+        SLIDESHOW.artType = static_cast<uint8_t>((SLIDESHOW.artType + 1) % SlideshowSettings::ART_TYPE_COUNT);
+        SLIDESHOW.saveToFile();
+        artTypeChanged = true;  // closing the menu starts the other art
+        break;
       case MenuItem::ArtStyle:
-        SLIDESHOW.style = static_cast<uint8_t>((SLIDESHOW.style + 1) % SlideshowSettings::STYLE_COUNT);
+        SLIDESHOW.artStyle() = static_cast<uint8_t>((SLIDESHOW.artStyle() + 1) % SlideshowSettings::STYLE_COUNT);
         SLIDESHOW.saveToFile();
         break;
       case MenuItem::ArtBackground:
-        SLIDESHOW.blankPage = !SLIDESHOW.blankPage;
+        SLIDESHOW.artBackground() =
+            static_cast<uint8_t>((SLIDESHOW.artBackground() + 1) % SlideshowSettings::BACKGROUND_COUNT);
         SLIDESHOW.saveToFile();
         break;
       case MenuItem::SleepCover:
@@ -799,7 +811,9 @@ void BmpViewerActivity::closeMenu() {
     return;
   }
   if (artMode) {
-    if (menuOverCollage && stored) {
+    const bool changed = artTypeChanged;
+    artTypeChanged = false;
+    if (menuOverCollage && stored && !changed) {
       RenderLock lock;
       renderer.restoreBwBuffer(/*resyncPanelBaseline=*/false);
       renderer.displayBuffer(HalDisplay::FAST_REFRESH);
@@ -862,7 +876,7 @@ bool BmpViewerActivity::enableArtMode() {
   if (!artNames.empty()) {
     artRowBuffer = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(maxRowBytes));
     artGray = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(maxWidth));
-    artHistograms = makeUniqueNoThrow<uint16_t[]>(2 * 256);
+    artHistograms = makeUniqueNoThrow<uint16_t[]>(3 * 256);  // one sampled, the best and the runner-up
   }
   if (artNames.empty() || !artRowBuffer || !artGray || !artHistograms) {
     LOG_ERR("BMP", "Art mode unavailable: %zu usable BMPs", artNames.size());
@@ -887,9 +901,20 @@ void BmpViewerActivity::disableArtMode() {
 
 void BmpViewerActivity::startCollage(const bool blank) {
   if (!artMode || artSizes.empty()) return;
-  planner.begin(renderer.getScreenWidth(), renderer.getScreenHeight(), artSizes.data(), artSizes.size(), esp_random(),
-                collageParams());
-  collageBlank = blank || SLIDESHOW.blankPage;
+  polaroidWall = SLIDESHOW.artType == SlideshowSettings::POLAROID;
+  if (polaroidWall) {
+    PolaroidParams params;
+    params.minCount = SLIDESHOW.polaroidMin;
+    params.maxCount = SLIDESHOW.polaroidMax;
+    params.maxTiltDegrees = SLIDESHOW.polaroidTilt;
+    params.fasteners = SLIDESHOW.polaroidFasteners;
+    polaroids.begin(renderer.getScreenWidth(), renderer.getScreenHeight(), artSizes.data(), artSizes.size(),
+                    esp_random(), params);
+  } else {
+    planner.begin(renderer.getScreenWidth(), renderer.getScreenHeight(), artSizes.data(), artSizes.size(), esp_random(),
+                  collageParams());
+  }
+  collageBlank = blank || SLIDESHOW.artBackground() != SlideshowSettings::LAYER;
   firstSnippet = true;
   collageIndex = 0;
   collageState = CollageState::Building;
@@ -903,6 +928,25 @@ struct GraySplit {
 };
 
 // Otsu's method: the threshold that best separates the histogram into two classes.
+GraySplit splitGrays(const uint16_t* histogram);
+
+// Contrast (true, with the black threshold) or dither for a piece with this histogram and spread: the style's
+// choice, in Auto contrast where the piece splits cleanly into dark and light, and now and then a roll of the
+// dice instead (about one piece in five, contrast only where it has enough light and dark to hold a shape).
+bool pickContrast(const uint8_t style, const uint16_t* histogram, const int spread, const uint32_t seed,
+                  int& threshold) {
+  bool contrast = style == SlideshowSettings::CONTRAST;
+  if (style == SlideshowSettings::AUTO) {
+    const GraySplit split = splitGrays(histogram);
+    contrast = split.strength >= 0.72f && spread >= 28;
+    const uint32_t dice = collageHash(seed ^ 0xA5C3E1F7u);
+    if (dice % 100 < 20) contrast = ((dice >> 8) & 1) && spread >= 12;
+  }
+  threshold = 127;
+  if (contrast && spread >= 6) threshold = splitGrays(histogram).threshold;
+  return contrast;
+}
+
 GraySplit splitGrays(const uint16_t* histogram) {
   uint32_t total = 0;
   uint32_t sumAll = 0;
@@ -942,7 +986,8 @@ GraySplit splitGrays(const uint16_t* histogram) {
 
 void BmpViewerActivity::stepCollage() {
   RenderLock lock;
-  if (collageIndex >= planner.size()) {
+  const int total = polaroidWall ? polaroids.size() : planner.size();
+  if (collageIndex >= total) {
     // A clean refresh once the collage is complete clears the ghosting of the fast refreshes.
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     collageState = CollageState::Shown;
@@ -950,16 +995,20 @@ void BmpViewerActivity::stepCollage() {
     return;
   }
   const bool clean = firstSnippet && collageBlank;
-  if (clean) renderer.clearScreen();
+  if (clean) renderer.clearScreen(SLIDESHOW.artBackground() == SlideshowSettings::BLACK ? 0x00 : 0xFF);
   const auto drawNext = [this] {
-    if (!drawSnippet(collageIndex)) {
-      LOG_ERR("BMP", "Collage snippet from %s failed", artNames[planner.at(collageIndex).image].c_str());
+    const bool drawn = polaroidWall ? drawPolaroid(collageIndex) : drawSnippet(collageIndex);
+    if (!drawn) {
+      const uint16_t image = polaroidWall ? polaroids.at(collageIndex).image : planner.at(collageIndex).image;
+      LOG_ERR("BMP", "Art piece from %s failed", artNames[image].c_str());
     }
     ++collageIndex;
   };
   drawNext();
-  // Two small pieces share one refresh to keep the pace.
-  if (planner.isSmall(collageIndex - 1) && collageIndex < planner.size() && planner.isSmall(collageIndex)) drawNext();
+  // Two small collage pieces share one refresh to keep the pace.
+  if (!polaroidWall && planner.isSmall(collageIndex - 1) && collageIndex < total && planner.isSmall(collageIndex)) {
+    drawNext();
+  }
   renderer.displayBuffer(clean ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstSnippet = false;
 }
@@ -1048,22 +1097,8 @@ bool BmpViewerActivity::drawSnippet(const int index) {
     }
   }
 
-  const uint8_t style = SLIDESHOW.style;
-  bool contrast = style == SlideshowSettings::CONTRAST;
-  if (style == SlideshowSettings::AUTO) {
-    // Auto: hard black/white only where the piece splits cleanly into dark and light.
-    const GraySplit split = splitGrays(bestHistogram);
-    contrast = split.strength >= 0.72f && bestSpread >= 28;
-    // Now and then a roll of the dice instead, for variety: about one piece in five, contrast or dither at even
-    // odds (contrast only where the piece has enough light and dark to hold a shape).
-    const uint32_t dice = collageHash(planner.at(index).seed ^ 0xA5C3E1F7u);
-    if (dice % 100 < 20) contrast = ((dice >> 8) & 1) && bestSpread >= 12;
-  }
   int threshold = 127;
-  if (contrast) {
-    const GraySplit split = splitGrays(bestHistogram);
-    if (bestSpread >= 6) threshold = split.threshold;
-  }
+  const bool contrast = pickContrast(SLIDESHOW.style, bestHistogram, bestSpread, planner.at(index).seed, threshold);
   planner.accept(index, best, bestMean);
   const CollageSnippet& s = planner.at(index);
 
@@ -1140,6 +1175,190 @@ bool BmpViewerActivity::drawSnippet(const int index) {
         const bool inside =
             !shadowNearEdge || (sy >= collageTear(s.seed, 2, sx) && sy <= lastRow - collageTear(s.seed, 3, sx));
         if (inside) writer.writePixel(px, 0);
+      }
+    }
+  }
+  return true;
+}
+
+bool BmpViewerActivity::drawPolaroid(const int index) {
+  std::string path = FsHelpers::extractFolderPath(filePath);
+  if (path.empty() || path.back() != '/') path += "/";
+  path += artNames[polaroids.at(index).image];
+  HalFile file;
+  if (!Storage.openFileForRead("BMP", path, file)) return false;
+  Bitmap bitmap(file);
+  if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
+  const int imageWidth = bitmap.getWidth();
+  const int imageHeight = bitmap.getHeight();
+
+  // Of the random square windows, usually the one with the most detail and contrast, sometimes the runner-up, so
+  // the same picture shows different parts on different walls.
+  uint16_t* histogram = artHistograms.get();
+  uint16_t* bestHistogram = histogram + 256;
+  uint16_t* secondHistogram = histogram + 512;
+  CollageSnippet best{};
+  CollageSnippet second{};
+  polaroids.region(index, 0, best);
+  second = best;
+  int bestSpread = 0;
+  int secondSpread = 0;
+  int bestScore = INT32_MAX;
+  int secondScore = INT32_MAX;
+  for (int candidate = 0; candidate < PolaroidPlanner::REGION_CANDIDATES; ++candidate) {
+    CollageSnippet region{};
+    polaroids.region(index, candidate, region);
+    int spread = 0;
+    int detail = 0;
+    sampleRegion(bitmap, region, histogram, spread, detail);
+    const int score = -spread / 4 - detail;
+    if (score < bestScore) {
+      secondScore = bestScore;
+      second = best;
+      secondSpread = bestSpread;
+      std::copy(bestHistogram, bestHistogram + 256, secondHistogram);
+      bestScore = score;
+      best = region;
+      bestSpread = spread;
+      std::copy(histogram, histogram + 256, bestHistogram);
+    } else if (score < secondScore) {
+      secondScore = score;
+      second = region;
+      secondSpread = spread;
+      std::copy(histogram, histogram + 256, secondHistogram);
+    }
+  }
+  const bool runnerUp = secondScore != INT32_MAX && collageHash(polaroids.at(index).seed ^ 0x2F6B1E93u) % 3 == 0;
+  polaroids.accept(index, runnerUp ? second : best);
+  const Polaroid& p = polaroids.at(index);
+  int threshold = 127;
+  const bool contrast = pickContrast(SLIDESHOW.polaroidStyle, runnerUp ? secondHistogram : bestHistogram,
+                                     runnerUp ? secondSpread : bestSpread, p.seed, threshold);
+
+  // The photo at its on-screen size, 4 bits per pixel (at most 32 KB), so it can be drawn tilted.
+  const int side = p.photo;
+  const auto photo = makeUniqueNoThrow<uint8_t[]>((static_cast<size_t>(side) * side + 1) / 2);
+  if (!photo) {
+    LOG_ERR("BMP", "OOM: Polaroid photo of %d px", side);
+    return false;
+  }
+  uint8_t* gray = artGray.get();
+  int loadedRow = -1;
+  for (int v = 0; v < side; ++v) {
+    const int row = std::min(imageHeight - 1, static_cast<int>((p.srcY + static_cast<int64_t>(v) * p.step) >> 16));
+    if (row != loadedRow) {
+      if (bitmap.readRowGray(row, gray, artRowBuffer.get()) != BmpReaderError::Ok) return false;
+      loadedRow = row;
+    }
+    int64_t sourceX = p.srcX;
+    for (int u = 0; u < side; ++u, sourceX += p.step) {
+      const uint8_t level = gray[std::min(imageWidth - 1, static_cast<int>(sourceX >> 16))] >> 4;
+      const int at = v * side + u;
+      if (at & 1) {
+        photo[at >> 1] |= static_cast<uint8_t>(level << 4);
+      } else {
+        photo[at >> 1] = level;
+      }
+    }
+  }
+
+  const int screenWidth = renderer.getScreenWidth();
+  const int screenHeight = renderer.getScreenHeight();
+  const int shadow = SLIDESHOW.polaroidShadow ? COLLAGE_SHADOW : 0;
+  // Frame coordinates in Q16 for a screen pixel: local = R^-1 * (screen - centre), shifted to the frame's corner.
+  const int32_t c = p.cos16;
+  const int32_t s = p.sin16;
+  const int32_t frameW = static_cast<int32_t>(p.width) << 16;
+  const int32_t frameH = static_cast<int32_t>(p.height) << 16;
+  const auto inFrame = [&](const int32_t fx, const int32_t fy) {
+    return fx >= 0 && fx < frameW && fy >= 0 && fy < frameH;
+  };
+  // The shadow is the frame moved down and right: its frame coordinates differ by a constant.
+  const int32_t shadowFx = -shadow * (c + s);
+  const int32_t shadowFy = -shadow * (c - s);
+
+  DirectPixelWriter writer;
+  writer.init(renderer);
+  const int x0 = std::max(0, p.cx - p.halfW - 1);
+  const int x1 = std::min(screenWidth - 1, p.cx + p.halfW + shadow + 1);
+  const int y0 = std::max(0, p.cy - p.halfH - 1);
+  const int y1 = std::min(screenHeight - 1, p.cy + p.halfH + shadow + 1);
+  for (int py = y0; py <= y1; ++py) {
+    writer.beginRow(py);
+    const int dy = py - p.cy;
+    const int dx = x0 - p.cx;
+    int32_t fx = dx * c + dy * s + (frameW >> 1);
+    int32_t fy = -dx * s + dy * c + (frameH >> 1);
+    for (int px = x0; px <= x1; ++px, fx += c, fy -= s) {
+      if (inFrame(fx, fy)) {
+        const int u = (fx >> 16) - p.border;
+        const int v = (fy >> 16) - p.border;
+        bool black;
+        if (u >= 0 && u < side && v >= 0 && v < side) {
+          const int at = v * side + u;
+          const int value = ((photo[at >> 1] >> ((at & 1) * 4)) & 15) * 17;
+          black = contrast ? value <= threshold : value < bayer4x4[py & 3][px & 3] * 16 + 8;
+        } else {
+          // White paper with a thin outline.
+          const int lx = fx >> 16;
+          const int ly = fy >> 16;
+          black = lx == 0 || ly == 0 || lx == p.width - 1 || ly == p.height - 1;
+        }
+        writer.writePixel(px, black ? 0 : 3, /*writeWhiteInBw=*/true);
+      } else if (shadow && ((px + py) & 1) == 0 && inFrame(fx + shadowFx, fy + shadowFy)) {
+        writer.writePixel(px, 0);
+      }
+    }
+  }
+
+  // Tape across the top edge, or a pin in the top border; their centres in screen coordinates.
+  const auto toScreen = [&](const int localX, const int localY, int& x, int& y) {
+    x = p.cx + static_cast<int>((static_cast<int64_t>(localX) * c - static_cast<int64_t>(localY) * s) >> 16);
+    y = p.cy + static_cast<int>((static_cast<int64_t>(localX) * s + static_cast<int64_t>(localY) * c) >> 16);
+  };
+  if (p.fastener == PolaroidFastener::Tape) {
+    int tx = 0;
+    int ty = 0;
+    toScreen(0, -p.height / 2, tx, ty);
+    const int tapeW = p.width * 35 / 100;
+    const int tapeH = std::max(6, p.width * 9 / 100);
+    const int reach = (tapeW + tapeH) / 2 + 1;
+    const int32_t tc = p.tapeCos16;
+    const int32_t ts = p.tapeSin16;
+    for (int py = std::max(0, ty - reach); py <= std::min(screenHeight - 1, ty + reach); ++py) {
+      writer.beginRow(py);
+      for (int px = std::max(0, tx - reach); px <= std::min(screenWidth - 1, tx + reach); ++px) {
+        const int32_t along = (px - tx) * tc + (py - ty) * ts;
+        const int32_t across = -(px - tx) * ts + (py - ty) * tc;
+        if (std::abs(across) >= (tapeH << 15)) continue;
+        // Torn ends: each row of the strip ends a few pixels earlier or later.
+        const uint32_t row = static_cast<uint32_t>((across >> 16) + 64) * 2654435761u;
+        const int32_t fray = static_cast<int32_t>(collageHash(p.seed ^ row ^ (along < 0 ? 0x55u : 0xAAu)) & 3) << 16;
+        if (std::abs(along) >= (tapeW << 15) - fray) continue;
+        // Matte tape: light, with a sparse dot pattern and darker long edges.
+        const bool edge = std::abs(across) >= ((tapeH << 15) - (1 << 16));
+        const bool black = edge ? ((px + py) & 1) == 0 : ((px & 1) == 0 && (py & 3) == 0);
+        writer.writePixel(px, black ? 0 : 3, /*writeWhiteInBw=*/true);
+      }
+    }
+  } else if (p.fastener == PolaroidFastener::Pin) {
+    int cx = 0;
+    int cy = 0;
+    toScreen(0, -p.height / 2 + p.border, cx, cy);
+    const int r = std::max(4, p.width * 45 / 1000);
+    const int highlight = std::max(1, r / 4);
+    for (int py = std::max(0, cy - r - 1); py <= std::min(screenHeight - 1, cy + r + 3); ++py) {
+      writer.beginRow(py);
+      for (int px = std::max(0, cx - r - 1); px <= std::min(screenWidth - 1, cx + r + 3); ++px) {
+        const int dx = px - cx;
+        const int dy = py - cy;
+        if (dx * dx + dy * dy <= r * r) {
+          const int hx = dx + r / 3;
+          const int hy = dy + r / 3;
+          writer.writePixel(px, hx * hx + hy * hy <= highlight * highlight ? 3 : 0, /*writeWhiteInBw=*/true);
+        } else if ((dx - 2) * (dx - 2) + (dy - 2) * (dy - 2) <= r * r && ((px + py) & 1) == 0) {
+          writer.writePixel(px, 0);  // the pin's shadow
+        }
       }
     }
   }

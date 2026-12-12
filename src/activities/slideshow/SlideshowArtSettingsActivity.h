@@ -7,19 +7,21 @@
 #include "activities/UiListActivity.h"
 #include "components/OptionPopup.h"
 
-// Art-mode submenu of the Picture show: style, background and the collage parameters, kept in SLIDESHOW.
+// Art-mode submenu of the Picture show: the art type first, then only the options of that type (each type keeps
+// its own), all kept in SLIDESHOW.
 class SlideshowArtSettingsActivity final : public UiListActivity {
  public:
   explicit SlideshowArtSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
-  static constexpr int MENU_ITEMS = 11;
+  // The most rows any art type shows (Collage: the art type and 11 options).
+  static constexpr int MENU_ITEMS = 12;
 
   void render(RenderLock&&) override;
 
  private:
   OptionPopup optionPopup;
 
-  int listCount() const override { return MENU_ITEMS; }
+  int listCount() const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   bool handleCustomInput() override;

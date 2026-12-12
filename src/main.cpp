@@ -601,7 +601,7 @@ static void migrateLegacySlideshow() {
     const uint8_t art = APP_STATE.legacySlideshowArt;
     SLIDESHOW.mode = (art & 1) ? SlideshowSettings::ART : SlideshowSettings::PLAIN;
     SLIDESHOW.style = static_cast<uint8_t>((art >> 1) & 3);
-    SLIDESHOW.blankPage = (art & 8) != 0;
+    SLIDESHOW.background = (art & 8) ? SlideshowSettings::WHITE : SlideshowSettings::LAYER;
     SLIDESHOW.sanitize();
     SLIDESHOW.saveToFile();
   }

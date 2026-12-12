@@ -8,6 +8,7 @@
 
 #include "CollagePlanner.h"
 #include "MappedInputManager.h"
+#include "PolaroidPlanner.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
 
@@ -71,6 +72,8 @@ class BmpViewerActivity final : public Activity {
   void startCollage(bool blank);
   void stepCollage();
   bool drawSnippet(int index);
+  // Polaroid wall (docs/specs/004-polaroid-wall.md): one tilted print with its shadow and fastener.
+  bool drawPolaroid(int index);
   uint8_t sampleRegion(const Bitmap& bitmap, const CollageSnippet& region, uint16_t* histogram, int& spread,
                        int& detail) const;
   void handleCollageInput();
@@ -108,6 +111,9 @@ class BmpViewerActivity final : public Activity {
   bool menuOverCollage = false;
   bool collagePageStored = false;
   CollagePlanner planner;
+  PolaroidPlanner polaroids;
+  bool polaroidWall = false;    // the art being built is a Polaroid wall (fixed when it starts)
+  bool artTypeChanged = false;  // the in-show menu switched the art: closing it starts the other one
   std::vector<std::string> artNames;
   std::vector<CollageImage> artSizes;
   // One BMP row and its gray values, sized for the widest art image.
